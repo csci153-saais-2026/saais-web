@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createClient } from "@supabase/supabase-js";
-import { loadBundledOpenApiYaml } from "./openapi-bundle.js";
+import { loadBundledOpenApiYaml } from "../server/openapi-bundle.js";
+
+const UPSTREAM_TIMEOUT_MS = 5000;
 
 const documents = {
   openapi: {
@@ -41,10 +43,28 @@ export default async function handler(req, res) {
         autoRefreshToken: false,
         detectSessionInUrl: false,
       },
-      global: { headers: { Authorization: `Bearer ${match[1]}` } },
+      global: {
+        headers: { Authorization: `Bearer ${match[1]}` },
+        fetch: (input, init) =>
+          fetch(input, {
+            ...init,
+            signal: init?.signal
+              ? AbortSignal.any([
+                  init.signal,
+                  AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+                ])
+              : AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+          }),
+      },
     });
     const { data, error } = await client.auth.getUser(match[1]);
-    if (error || !data.user) return res.status(401).end();
+    if (error) {
+      const status = error.status;
+      if (status === 400 || status === 401 || status === 403)
+        return res.status(401).end();
+      return res.status(status === 429 ? 429 : 503).end();
+    }
+    if (!data.user) return res.status(401).end();
 
     const profileUrl = new URL("/functions/v1/data-api/profile", url);
     profileUrl.searchParams.set("select", "id,status");
@@ -54,6 +74,7 @@ export default async function handler(req, res) {
 
     const profileResponse = await fetch(profileUrl, {
       method: "GET",
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       headers: {
         apikey: key,
         Authorization: `Bearer ${match[1]}`,
@@ -61,13 +82,13 @@ export default async function handler(req, res) {
       },
     });
     if (profileResponse.status === 401) return res.status(401).end();
+    if (profileResponse.status === 403) return res.status(403).end();
     if (profileResponse.status === 429) {
       const retryAfter = profileResponse.headers.get("Retry-After");
       if (retryAfter) res.setHeader("Retry-After", retryAfter);
       return res.status(429).end();
     }
-    if (profileResponse.status >= 500) return res.status(503).end();
-    if (!profileResponse.ok) return res.status(403).end();
+    if (!profileResponse.ok) return res.status(503).end();
 
     const profiles = await profileResponse.json();
     const profile = Array.isArray(profiles) ? profiles[0] : profiles;

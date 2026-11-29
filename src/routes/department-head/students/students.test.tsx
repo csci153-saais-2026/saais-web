@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { submitStudentImport } from "./student-import";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import StudentsPage from "./StudentsPage";
 import {
@@ -148,6 +149,27 @@ describe("Students directory", () => {
 });
 
 describe("Student spreadsheet import", () => {
+  it("keeps file issues first and sorts row issues numerically", async () => {
+    const preview = await submitStudentImport(
+      {
+        rows: [],
+        rowCount: 2,
+        issues: [
+          { rowNumber: 10, message: "Row ten" },
+          { rowNumber: null, message: "First file error" },
+          { rowNumber: 2, message: "Row two" },
+          { rowNumber: null, message: "Second file error" },
+        ],
+      },
+      "preview",
+    );
+    expect(preview.results.map((row) => row.rowNumber)).toEqual([
+      "File 2",
+      "File 4",
+      2,
+      10,
+    ]);
+  });
   const header =
     "student_number,full_name,email,program,curriculum,adviser_email,entry_year";
   const adviserEmail = "23-1-02224@vsu.edu.ph";

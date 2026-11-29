@@ -50,9 +50,25 @@ On hosted Supabase the immediate worker request runs in the Edge Function's
 background task. Scheduled delivery still picks up queued messages if that
 request fails.
 
-The Gmail send API has no provider idempotency key. If Gmail accepts a send
-and the response times out, or the worker stops before recording the result,
-the same queued message can be sent again. The database lease prevents
-concurrent claims during its two-minute hold. It cannot prove how an
-interrupted provider call ended. Monitor repeated sends and leave invitation
-activation subject to its existing single-use token rules.
+Apply the delivery migration before deploying the updated worker. Let in-flight
+workers finish before switching versions.
+
+The worker records a dispatch marker before it calls Gmail and includes the same
+Message-ID whenever it retries a known rejection. Gmail does not provide an
+idempotency key. Timeouts, ambiguous responses, and an interrupted database
+write leave the marker in place so Cron cannot automatically send the same
+message again.
+
+Monitor HTTP 503 responses and the `held`, `deferred`, and `interrupted` counts.
+An OAuth refresh failure releases the lease, restores the attempt, and delays
+the next claim by one minute. For an uncertain send, search the sender's Gmail
+Sent folder by the stored Message-ID. If it shows the message was sent, record
+the notification as sent or retire the invitation's queue row while retaining
+its activation link. If the provider confirms rejection, release the matching
+held row for another attempt. An unresolved result stays held.
+
+Operators can inspect unresolved dispatches using approved database access.
+Select the ID, `dispatch_message_id`, and `available_at` from
+`saais_private.invite_email` or `saais_private.notification_email` where the
+message ID is present and the lease has expired or was released. Invitation
+links still expire under their existing rules.

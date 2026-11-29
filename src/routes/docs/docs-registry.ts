@@ -22,7 +22,7 @@ export const ALLOWLISTED_DOCS: readonly AllowlistedDocEntry[] = [{
 export async function fetchDocumentation(document: 'openapi' | 'guide', signal?: AbortSignal): Promise<string> {
   if (import.meta.env.DEV) {
     return document === 'openapi'
-      ? (await import('../../../contract/openapi.yaml?bundled')).default
+      ? (await import('virtual:saais-openapi')).default
       : (await import('../../../docs/api-documentation.md?raw')).default
   }
   const token = await resolveCurrentAccessToken()

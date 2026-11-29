@@ -46,6 +46,7 @@ export default function DeanReportsPage() {
     facultyName,
     departmentOptions,
     isLoading,
+    isUpdating,
     isError,
     isFacultyUnavailable,
     refetch,
@@ -60,7 +61,7 @@ export default function DeanReportsPage() {
   const recordDialog = useDeanStudentRecordDialog(selectedStudent);
 
   const handleOpenPdfPreview = () => {
-    if (!report) return;
+    if (!report || isUpdating) return;
     setPdfPreviewReport(report);
   };
 
@@ -103,7 +104,13 @@ export default function DeanReportsPage() {
         onDepartmentChange={setDepartment}
         onExportPdf={handleOpenPdfPreview}
         disabled={!report}
+        exportDisabled={isUpdating}
       />
+      {isUpdating && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Updating report…
+        </p>
+      )}
 
       {!report && !isLoading ? (
         <DeanQueryState

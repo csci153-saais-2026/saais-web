@@ -1833,6 +1833,15 @@ export type Database = {
         }
         Returns: undefined
       }
+      saais_start_email: {
+        Args: {
+          p_id: string
+          p_kind: string
+          p_lease: string
+          p_message_id: string
+        }
+        Returns: boolean
+      }
       saais_get_assistant_history: {
         Args: { p_student_id: string }
         Returns: Json

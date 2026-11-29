@@ -1,5 +1,5 @@
-/** Served by the saais-bundled-openapi plugin in vite.config.ts (dev and tests only). */
-declare module '*.yaml?bundled' {
+/** The Vite plugin supplies the bundled YAML in development. */
+declare module 'virtual:saais-openapi' {
   const text: string
   export default text
 }

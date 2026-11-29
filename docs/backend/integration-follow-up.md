@@ -97,9 +97,9 @@ Provider attempts share a 30-second total budget, with a small reserve for remai
 ### Gmail delivery follow-up
 
 The immediate invitation worker request runs in a hosted Edge background task.
-The queue and scheduled runner handle recovery. Gmail does not accept a
-provider idempotency key, so an accepted send with a lost response or a worker
-crash before recording the result can be sent again after retry or lease expiry.
+The queue defers leases without spending attempts when OAuth refresh fails.
+The worker persists a Message-ID before calling Gmail. A timeout or interrupted
+completion keeps the message out of scheduled retries until it is reconciled.
 See the [Gmail REST API setup and retry notes](gmail-rest-mailer.md).
 
 ### Backend database types and adviser history
