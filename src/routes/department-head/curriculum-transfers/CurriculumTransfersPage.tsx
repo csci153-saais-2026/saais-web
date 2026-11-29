@@ -78,8 +78,22 @@ export default function CurriculumTransfersPage() {
       setSelectedRequest(null);
     } catch (failure) {
       if (isApiClientError(failure) && failure.isConflict) {
-        showToast(`${failure.message} The list has been refreshed.`);
-        setSelectedRequest(null);
+        // A 409 means either someone already decided this request, or it can
+        // no longer be approved as endorsed. Reload the list to tell them apart.
+        const { data } = await transfers.refetch();
+        const stillPending = data?.pending.some(
+          (request) => request.id === selectedRequest.id,
+        );
+        if (!stillPending) {
+          showToast(`${failure.message} The list has been refreshed.`);
+          setSelectedRequest(null);
+          return;
+        }
+        setDecisionError(
+          decision === "approved"
+            ? `${failure.message} You can still reject this request.`
+            : failure.message,
+        );
         return;
       }
       setDecisionError(

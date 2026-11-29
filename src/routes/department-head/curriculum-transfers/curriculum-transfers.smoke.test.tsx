@@ -119,11 +119,28 @@ describe("Curriculum Transfers", () => {
 
   it("closes the dialog when the request was already decided", async () => {
     saaisMockServer.use(
-      http.post("*/functions/v1/curriculum-transfers/:id/decision", () =>
-        HttpResponse.json(
-          { code: "CONFLICT", message: "Already decided." },
-          { status: 409 },
-        ),
+      http.post(
+        "*/functions/v1/curriculum-transfers/:id/decision",
+        ({ params }) => {
+          // Another Department Head decided it first.
+          const db = getMockDatabase();
+          const row = db.curriculumTransferRequests.find(
+            (item) => item.id === params.id,
+          )!;
+          Object.assign(row, {
+            status: "rejected",
+            decided_by: row.endorsed_by,
+            decided_at: "2026-11-10T09:00:00Z",
+            decision_note: "Decided elsewhere.",
+          });
+          return HttpResponse.json(
+            {
+              code: "PT409",
+              message: "This transfer has already been decided.",
+            },
+            { status: 409 },
+          );
+        },
       ),
     );
     renderDepartmentHead(<CurriculumTransfersPage />, route);
@@ -134,6 +151,45 @@ describe("Curriculum Transfers", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText("Pending review (1)")).toBeDefined();
+  });
+
+  it("keeps a stale request open so it can still be rejected", async () => {
+    saaisMockServer.use(
+      http.post(
+        "*/functions/v1/curriculum-transfers/:id/decision",
+        () =>
+          HttpResponse.json(
+            {
+              code: "PT409",
+              message: "The endorsed source curriculum is no longer current.",
+            },
+            { status: 409 },
+          ),
+        { once: true },
+      ),
+    );
+    renderDepartmentHead(<CurriculumTransfersPage />, route);
+    await reviewPrimaryStudent();
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Approve request" }));
+    expect(await dialog.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "The endorsed source curriculum is no longer current. You can still reject this request.",
+    );
+    fireEvent.change(dialog.getByRole("textbox"), {
+      target: { value: "Student is already on the requested curriculum." },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Reject request" }));
+    expect(
+      await screen.findByText(
+        "Request for Sta. Agata, Jerome Daniel S. rejected.",
+      ),
+    ).toBeDefined();
+    await waitFor(() =>
+      expect(screen.getByText("Pending review (1)")).toBeDefined(),
+    );
+    expect(screen.getByText("Decision history (1)")).toBeDefined();
   });
 
   it("shows loading, a failed read, and a successful retry", async () => {
