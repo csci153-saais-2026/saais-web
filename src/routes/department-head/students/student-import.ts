@@ -65,9 +65,12 @@ export async function submitStudentImport(
     message: row.message ?? "",
   }));
   return {
-    results: [...local, ...results].sort(
-      (left, right) => Number(left.rowNumber) - Number(right.rowNumber),
-    ),
+    results: [...local, ...results].sort((left, right) => {
+      if (typeof left.rowNumber === "string")
+        return typeof right.rowNumber === "string" ? 0 : -1;
+      if (typeof right.rowNumber === "string") return 1;
+      return left.rowNumber - right.rowNumber;
+    }),
     imported: response?.imported_count ?? 0,
   };
 }

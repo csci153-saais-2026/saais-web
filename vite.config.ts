@@ -1,29 +1,51 @@
+import { globSync } from "node:fs";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
-import * as openApi from "./api/openapi-bundle.js";
+import * as openApi from "./server/openapi-bundle.js";
 
 // Local development has no /api/docs function, so bundle the contract here.
 function bundledOpenApi(): Plugin {
-  const query = "?bundled";
+  const id = "virtual:saais-openapi";
+  const resolvedId = `\0${id}`;
+  const contractDir = path.resolve(import.meta.dirname, "contract");
+  let serve = false;
   return {
     name: "saais-bundled-openapi",
-    apply: "serve",
-    enforce: "pre",
-    async load(id) {
-      if (!id.endsWith(`contract/openapi.yaml${query}`)) return;
+    configResolved(config) {
+      serve = config.command === "serve" && config.isProduction === false;
+    },
+    resolveId(source) {
+      if (source === id) return resolvedId;
+    },
+    async load(source) {
+      if (source !== resolvedId) return;
+      if (!serve) return 'export default "";';
+      for (const filename of globSync("**/*.yaml", { cwd: contractDir })) {
+        this.addWatchFile(path.join(contractDir, filename));
+      }
       openApi.clearBundledOpenApiCache();
       const yaml = await openApi.loadBundledOpenApiYaml(
-        id.slice(0, -query.length),
+        path.join(contractDir, "openapi.yaml"),
       );
       return `export default ${JSON.stringify(yaml)};`;
+    },
+    handleHotUpdate({ file, server, modules }) {
+      const relativePath = path.relative(contractDir, file);
+      if (
+        path.isAbsolute(relativePath) ||
+        relativePath.startsWith("..") ||
+        !relativePath.endsWith(".yaml")
+      )
+        return;
+      const bundle = server.moduleGraph.getModuleById(resolvedId);
+      if (bundle && !modules.includes(bundle)) return [...modules, bundle];
     },
   };
 }
 
-// https://vite.dev/config/
 function deployedRevision(): Plugin {
   return {
     name: "saais-deployed-revision",
@@ -42,6 +64,7 @@ function deployedRevision(): Plugin {
   };
 }
 
+// https://vite.dev/config/
 export default defineConfig({
   plugins: [bundledOpenApi(), deployedRevision(), react(), tailwindcss()],
   resolve: {

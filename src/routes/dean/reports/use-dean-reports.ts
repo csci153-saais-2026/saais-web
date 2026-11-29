@@ -1,5 +1,9 @@
 import { useMemo } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { postDeanAuditViewEvent } from "@/routes/dean/audit-log/audit-log.api";
 import { buildFacultyDepartmentReport } from "@/routes/dean/reports/build-faculty-report";
 import {
@@ -26,9 +30,8 @@ export function useDeanReports(department: DepartmentFilter) {
     },
   });
 
-  const facultyQuery = useDeanFaculty(
-    reportsQuery.data?.facultyReport.faculty_id,
-  );
+  const facultyId = reportsQuery.data?.facultyReport.faculty_id;
+  const facultyQuery = useDeanFaculty(facultyId);
 
   const facultyDepartments = useMemo(() => {
     const data = reportsQuery.data;
@@ -55,25 +58,42 @@ export function useDeanReports(department: DepartmentFilter) {
     [departmentId, reportsQuery.data],
   );
   const attemptsQuery = useQuery({
-    queryKey: ["dean", "faculty-report", "attempts", studentIds],
-    queryFn: ({ signal }) => getDeanAttemptResults(studentIds, signal),
+    queryKey: [
+      "dean",
+      "faculty-report",
+      "attempts",
+      facultyId,
+      departmentId ?? null,
+      reportsQuery.dataUpdatedAt,
+    ],
+    queryFn: async ({ signal }) => ({
+      department,
+      facultyId,
+      results: await getDeanAttemptResults(studentIds, signal),
+    }),
     enabled: Boolean(reportsQuery.data),
+    placeholderData: keepPreviousData,
   });
 
   const report = useMemo(() => {
-    if (!reportsQuery.data || !facultyQuery.facultyName || !attemptsQuery.data)
+    if (
+      !reportsQuery.data ||
+      !facultyQuery.facultyName ||
+      !attemptsQuery.data ||
+      attemptsQuery.data.facultyId !== facultyId
+    )
       return null;
     return buildFacultyDepartmentReport({
-      selectedDepartment: department,
+      selectedDepartment: attemptsQuery.data.department,
       facultyReport: reportsQuery.data.facultyReport,
       departments: reportsQuery.data.departments,
       rosterItems: reportsQuery.data.roster.items,
-      attemptResults: attemptsQuery.data,
+      attemptResults: attemptsQuery.data.results,
     });
   }, [
     reportsQuery.data,
     facultyQuery.facultyName,
-    department,
+    facultyId,
     attemptsQuery.data,
   ]);
 
@@ -113,6 +133,7 @@ export function useDeanReports(department: DepartmentFilter) {
     facultyName: facultyQuery.facultyName,
     departmentOptions,
     isLoading,
+    isUpdating: attemptsQuery.isPlaceholderData,
     isError,
     isFacultyUnavailable,
     refetch,

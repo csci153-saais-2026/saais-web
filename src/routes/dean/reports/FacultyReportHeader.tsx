@@ -17,6 +17,7 @@ export function FacultyReportHeader({
   onDepartmentChange,
   onExportPdf,
   disabled = false,
+  exportDisabled = false,
 }: {
   facultyName?: string | null;
   department: DepartmentFilter;
@@ -24,6 +25,7 @@ export function FacultyReportHeader({
   onDepartmentChange: (department: DepartmentFilter) => void;
   onExportPdf: () => void;
   disabled?: boolean;
+  exportDisabled?: boolean;
 }) {
   return (
     <PageHeading
@@ -55,7 +57,7 @@ export function FacultyReportHeader({
             type="button"
             variant="outline"
             onClick={onExportPdf}
-            disabled={disabled}
+            disabled={disabled || exportDisabled}
           >
             <DownloadIcon />
             Download PDF

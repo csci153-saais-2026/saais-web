@@ -15,7 +15,7 @@ import handler from "../api/docs.js";
 import {
   clearBundledOpenApiCache,
   loadBundledOpenApiYaml,
-} from "../api/openapi-bundle.js";
+} from "../server/openapi-bundle.js";
 
 function response() {
   return {
@@ -62,7 +62,8 @@ test("documentation endpoint verifies active users via Data API gateway and serv
 
   const userId = "11111111-1111-4111-8111-111111111111";
   let active = true;
-  let rateLimited = false;
+  let profileStatus = 200;
+  let profileTimesOut = false;
   let gatewayCalls = 0;
 
   globalThis.fetch = async (input, options) => {
@@ -81,16 +82,18 @@ test("documentation endpoint verifies active users via Data API gateway and serv
     }
     if (parsedUrl.pathname === "/functions/v1/data-api/profile") {
       gatewayCalls += 1;
+      assert.ok(options.signal instanceof AbortSignal);
       assert.equal(request.headers.get("apikey"), "test-key");
       assert.equal(request.headers.get("accept-profile"), "saais_api");
       assert.equal(parsedUrl.searchParams.get("select"), "id,status");
       assert.equal(parsedUrl.searchParams.get("id"), `eq.${userId}`);
       assert.equal(parsedUrl.searchParams.get("status"), "eq.active");
       assert.equal(parsedUrl.searchParams.get("limit"), "1");
-      if (rateLimited) {
+      if (profileTimesOut) throw new DOMException("Timed out", "TimeoutError");
+      if (profileStatus !== 200) {
         return new Response(null, {
-          status: 429,
-          headers: { "Retry-After": "30" },
+          status: profileStatus,
+          headers: profileStatus === 429 ? { "Retry-After": "30" } : {},
         });
       }
       return Response.json(active ? [{ id: userId, status: "active" }] : []);
@@ -168,7 +171,7 @@ test("documentation endpoint verifies active users via Data API gateway and serv
     assert.equal(res.statusCode, 200);
     assert.equal(res.headers["Content-Type"], "text/markdown; charset=utf-8");
 
-    rateLimited = true;
+    profileStatus = 429;
     res = response();
     await handler(
       {
@@ -180,7 +183,37 @@ test("documentation endpoint verifies active users via Data API gateway and serv
     );
     assert.equal(res.statusCode, 429);
     assert.equal(res.headers["Retry-After"], "30");
-    rateLimited = false;
+    for (const [upstream, expected] of [
+      [401, 401],
+      [403, 403],
+      [400, 503],
+      [404, 503],
+    ]) {
+      profileStatus = upstream;
+      res = response();
+      await handler(
+        {
+          method: "GET",
+          query: { document: "guide" },
+          headers: { authorization: "Bearer valid-token" },
+        },
+        res,
+      );
+      assert.equal(res.statusCode, expected, `profile HTTP ${upstream}`);
+    }
+    profileStatus = 200;
+    profileTimesOut = true;
+    res = response();
+    await handler(
+      {
+        method: "GET",
+        query: { document: "guide" },
+        headers: { authorization: "Bearer valid-token" },
+      },
+      res,
+    );
+    assert.equal(res.statusCode, 503);
+    profileTimesOut = false;
     active = false;
     res = response();
     await handler(
@@ -192,7 +225,7 @@ test("documentation endpoint verifies active users via Data API gateway and serv
       res,
     );
     assert.equal(res.statusCode, 403);
-    assert.equal(gatewayCalls, 4);
+    assert.equal(gatewayCalls, 9);
   } finally {
     globalThis.fetch = oldFetch;
     if (oldUrl === undefined) delete process.env.SUPABASE_URL;

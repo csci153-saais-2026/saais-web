@@ -53,12 +53,18 @@ test("mail delivery refreshes OAuth once per run and retries transient Gmail API
   let tokenRefreshes = 0;
   let sendAttempts = 0;
   const outcomes = [];
+  const reserved = [];
+  const sentHeaders = [];
   const handler = createMailHandler(config, async (url, options) => {
     if (url.endsWith("/saais_claim_email")) {
       assert.deepEqual(JSON.parse(options.body).p_allowed_recipients, [
         mail.email,
       ]);
       return Response.json([mail]);
+    }
+    if (url.endsWith("/saais_start_email")) {
+      reserved.push(JSON.parse(options.body).p_message_id);
+      return Response.json(true);
     }
     if (url.endsWith("/saais_finish_email")) {
       outcomes.push(JSON.parse(options.body).p_outcome);
@@ -80,6 +86,7 @@ test("mail delivery refreshes OAuth once per run and retries transient Gmail API
     assert.equal(options.headers.Authorization, "Bearer access-token-1");
     sendAttempts++;
     const { headerBlock, body } = decodeMime(JSON.parse(options.body).raw);
+    sentHeaders.push(headerBlock.match(/^Message-ID: <(.+)>$/m)?.[1]);
     assert.match(headerBlock, /^From: "SAAIS Advising" <fixture@gmail\.com>/m);
     assert.match(headerBlock, /^To: mail-fixture@example\.test$/m);
     assert.ok(body.includes("/invite#token="));
@@ -91,9 +98,12 @@ test("mail delivery refreshes OAuth once per run and retries transient Gmail API
   assert.equal((await send(handler)).status, 200);
   assert.equal(tokenRefreshes, 2);
   assert.deepEqual(outcomes, ["retry", "sent"]);
+  const messageId = `saais.invitation.${id}@site.example.test`;
+  assert.deepEqual(reserved, [messageId, messageId]);
+  assert.deepEqual(sentHeaders, reserved);
 });
 
-test("token refresh failures retry claimed mail and permanent 400 rejections mark failed", async () => {
+test("token refresh failures defer claimed mail and permanent 400 rejections mark failed", async () => {
   const mail = {
     id,
     lease: session,
@@ -104,6 +114,7 @@ test("token refresh failures retry claimed mail and permanent 400 rejections mar
     token: null,
   };
   const outcomes = [];
+  let started = 0;
   let failToken = true;
   const handler = createMailHandler(
     readMailEnvironment(
@@ -116,6 +127,10 @@ test("token refresh failures retry claimed mail and permanent 400 rejections mar
     ),
     async (url, options) => {
       if (url.endsWith("/saais_claim_email")) return Response.json([mail]);
+      if (url.endsWith("/saais_start_email")) {
+        started++;
+        return Response.json(true);
+      }
       if (url.endsWith("/saais_finish_email")) {
         outcomes.push(JSON.parse(options.body).p_outcome);
         return new Response(null, { status: 204 });
@@ -132,11 +147,77 @@ test("token refresh failures retry claimed mail and permanent 400 rejections mar
     },
   );
 
-  assert.equal((await send(handler)).status, 200);
+  const deferred = await send(handler);
+  assert.equal(deferred.status, 503);
+  assert.equal((await deferred.json()).deferred, 1);
+  assert.equal(started, 0);
   failToken = false;
   assert.equal((await send(handler)).status, 200);
-  assert.deepEqual(outcomes, ["retry", "failed"]);
+  assert.equal(started, 1);
+  assert.deepEqual(outcomes, ["deferred", "failed"]);
 });
+
+for (const failure of ["transport", "provider", "finish", "reservation"]) {
+  test(`mail delivery preserves the dispatch marker after a ${failure} failure`, async () => {
+    const mail = {
+      id,
+      lease: session,
+      kind: "notification",
+      email: "mail-fixture@example.test",
+      subject: "Notification",
+      message: "Test notification",
+      token: null,
+    };
+    let marker = false;
+    let sends = 0;
+    const outcomes = [];
+    const handler = createMailHandler(
+      readMailEnvironment(
+        (name) =>
+          ({
+            ...settings,
+            SAAIS_MAIL_ALLOWED_RECIPIENTS: mail.email,
+          })[name],
+      ),
+      async (url, options) => {
+        if (url.endsWith("/saais_claim_email"))
+          return Response.json(marker ? [] : [mail]);
+        if (url === "https://oauth2.googleapis.com/token")
+          return Response.json({ access_token: "token" });
+        if (url.endsWith("/saais_start_email")) {
+          marker = true;
+          if (failure === "reservation")
+            throw new Error("Lost reservation response");
+          return Response.json(true);
+        }
+        if (url.endsWith("/saais_finish_email")) {
+          outcomes.push(JSON.parse(options.body).p_outcome);
+          if (failure === "finish") return new Response(null, { status: 503 });
+          return new Response(null, { status: 204 });
+        }
+        sends++;
+        if (failure === "transport") throw new Error("Lost Gmail response");
+        return new Response(null, {
+          status: failure === "provider" ? 503 : 200,
+        });
+      },
+    );
+    const first = await send(handler);
+    assert.equal(first.status, 503);
+    const firstResult = await first.json();
+    assert.equal(
+      firstResult.held,
+      ["transport", "provider"].includes(failure) ? 1 : 0,
+    );
+    assert.equal(firstResult.retry, 0);
+    assert.equal((await send(handler)).status, 200);
+    assert.equal(sends, failure === "reservation" ? 0 : 1);
+    assert.deepEqual(
+      outcomes,
+      failure === "reservation" ? [] : [failure === "finish" ? "sent" : "held"],
+    );
+  });
+}
 
 test("empty queues do not request an OAuth access token", async () => {
   const config = readMailEnvironment(
@@ -174,6 +255,7 @@ test("Gmail MIME normalizes folded headers and encodes UTF-8 subjects and displa
   const outcomes = [];
   const handler = createMailHandler(config, async (url, options) => {
     if (url.endsWith("/saais_claim_email")) return Response.json([mail]);
+    if (url.endsWith("/saais_start_email")) return Response.json(true);
     if (url.endsWith("/saais_finish_email")) {
       outcomes.push(JSON.parse(options.body).p_outcome);
       return new Response(null, { status: 204 });
@@ -240,6 +322,7 @@ test("invitation links keep the site's base path", async () => {
       ),
       async (url, options) => {
         if (url.endsWith("/saais_claim_email")) return Response.json([mail]);
+        if (url.endsWith("/saais_start_email")) return Response.json(true);
         if (url.endsWith("/saais_finish_email"))
           return new Response(null, { status: 204 });
         if (url === "https://oauth2.googleapis.com/token") {
@@ -313,6 +396,7 @@ test("an unapproved queued invitation is held, then sent after the allowlist is 
           state = "leased";
           return Response.json([mail]);
         }
+        if (url.endsWith("/saais_start_email")) return Response.json(true);
         if (url.endsWith("/saais_finish_email")) {
           assert.equal(state, "leased");
           assert.equal(body.p_outcome, "sent");

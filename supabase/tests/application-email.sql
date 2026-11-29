@@ -21,6 +21,14 @@ begin
   perform test.assert(first_lease is not null, 'Correcting the allowlist makes held mail immediately claimable');
   perform test.assert(not exists(select 1 from public.saais_claim_email(null) c where c.id = message_id),
     'An active lease prevents duplicate delivery');
+  perform public.saais_finish_email(message_id,'notification',first_lease,'deferred');
+  perform test.assert((select attempts = 0 and lease is null from saais_private.notification_email
+    where notification_id = message_id), 'OAuth deferral returns the attempt to the queue');
+  update saais_private.notification_email set available_at = now() - interval '1 second'
+    where notification_id = message_id;
+  select c.lease into first_lease from public.saais_claim_email(null) c where c.id = message_id;
+  perform test.assert(public.saais_start_email(message_id,'notification',first_lease,'fixture@saais.example'),
+    'The current lease can reserve the first delivery');
   perform public.saais_finish_email(message_id,'notification',first_lease,'retry');
   perform test.assert(not exists(select 1 from public.saais_claim_email(null) c where c.id = message_id),
     'A retry backs off before reclaiming the message');
@@ -31,10 +39,37 @@ begin
   perform public.saais_finish_email(message_id,'notification',first_lease,'sent');
   perform test.assert((select email_delivery_status = 'pending' from public.notification where id = message_id),
     'A stale completion cannot replace the current lease');
+  perform test.assert(not public.saais_start_email(message_id,'notification',first_lease,'fixture@saais.example'),
+    'A stale worker cannot reserve a new dispatch');
+  perform test.assert(public.saais_start_email(message_id,'notification',later_lease,'fixture@saais.example'),
+    'A known provider rejection permits another dispatch after backoff');
+  perform test.assert(not public.saais_start_email(message_id,'notification',later_lease,'fixture@saais.example'),
+    'A lease can reserve at most one dispatch');
+  update saais_private.notification_email set available_at = now() - interval '1 second'
+    where notification_id = message_id;
+  perform test.assert(not exists(select 1 from public.saais_claim_email(null) c where c.id = message_id),
+    'An interrupted dispatch cannot be reclaimed even after its lease expires');
   perform public.saais_finish_email(message_id,'notification',later_lease,'sent');
   perform test.assert((select email_delivery_status = 'sent' from public.notification where id = message_id),
-    'The current worker can record successful delivery');
+    'The current worker can record success after its lease expires');
+  insert into public.notification(recipient_id,kind,event_type,title,body,email_delivery_status)
+  values(student,'person','adviser_assigned','Ambiguous delivery','Private fixture text','pending')
+  returning id into message_id;
+  select c.lease into later_lease from public.saais_claim_email(null) c where c.id = message_id;
+  perform test.assert(public.saais_start_email(message_id,'notification',later_lease,'fixture@saais.example'),
+    'A new notification can reserve its dispatch');
+  perform public.saais_finish_email(message_id,'notification',later_lease,'held');
+  update saais_private.notification_email set available_at = now() - interval '1 second'
+    where notification_id = message_id;
+  perform test.assert(not exists(select 1 from public.saais_claim_email(null) c where c.id = message_id),
+    'An ambiguous result remains held for reconciliation');
+  perform test.assert((select dispatch_message_id = 'fixture@saais.example' and lease is null
+    from saais_private.notification_email where notification_id = message_id),
+    'The held delivery retains its provider lookup ID');
   perform test.assert(not has_function_privilege('authenticated','public.saais_claim_email(text[])', 'EXECUTE'),
     'Browser callers cannot claim or see delivery payloads');
+  perform test.assert(not has_function_privilege(
+    'authenticated','public.saais_start_email(uuid,text,uuid,text)', 'EXECUTE'),
+    'Browser callers cannot reserve deliveries');
 end;
 $$;

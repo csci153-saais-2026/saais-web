@@ -22,6 +22,7 @@ type Mail = Omit<ClaimedMail, "kind" | "message" | "token"> & {
 type TokenPayload = {
   access_token?: unknown;
 };
+type DeliveryOutcome = "sent" | "retry" | "failed" | "deferred" | "held";
 
 const encoder = new TextEncoder();
 
@@ -77,6 +78,7 @@ function buildRawMimeMessage(options: {
   to: string;
   subject: string;
   text: string;
+  messageId: string;
 }) {
   const headers: string[] = [];
   const fromHeader = encodeFromHeader(options.from);
@@ -84,6 +86,7 @@ function buildRawMimeMessage(options: {
   headers.push(
     `To: ${options.to}`,
     `Subject: ${encodeHeaderSubject(options.subject)}`,
+    `Message-ID: <${options.messageId}>`,
     "MIME-Version: 1.0",
     "Content-Type: text/plain; charset=UTF-8",
     "Content-Transfer-Encoding: base64",
@@ -148,11 +151,24 @@ export function createMailHandler(
     });
   }
 
-  async function finishMail(mail: Mail, outcome: string) {
+  const lease = (mail: Mail) => ({
+    p_id: mail.id,
+    p_kind: mail.kind,
+    p_lease: mail.lease,
+  });
+
+  async function startMail(mail: Mail, messageId: string) {
+    const result = await rpc("saais_start_email", {
+      ...lease(mail),
+      p_message_id: messageId,
+    });
+    if (!result.ok || (await result.json()) !== true)
+      throw new Error("Could not reserve delivery.");
+  }
+
+  async function finishMail(mail: Mail, outcome: DeliveryOutcome) {
     const result = await rpc("saais_finish_email", {
-      p_id: mail.id,
-      p_kind: mail.kind,
-      p_lease: mail.lease,
+      ...lease(mail),
       p_outcome: outcome,
     });
     if (!result.ok) throw new Error("Could not record delivery.");
@@ -215,17 +231,14 @@ export function createMailHandler(
       });
       if (!response.ok) return new Response(null, { status: 503 });
       const messages = (await response.json()) as Mail[];
-      let accessToken: string | null = null;
-      let tokenChecked = false;
       const hasEligibleRecipient = messages.some((mail) => {
         const recipient = extractEmailAddress(mail.email);
         if (!recipient) return false;
         return !env.recipients || env.recipients.has(recipient.toLowerCase());
       });
-      if (hasEligibleRecipient) {
-        accessToken = await refreshAccessToken().catch(() => null);
-        tokenChecked = true;
-      }
+      const accessToken = hasEligibleRecipient
+        ? await refreshAccessToken().catch(() => null)
+        : null;
 
       const outcomes: PromiseSettledResult<string>[] = [];
       for (let offset = 0; offset < messages.length; offset += 4) {
@@ -239,10 +252,7 @@ export function createMailHandler(
               ) {
                 return finishMail(mail, "failed");
               }
-              if (tokenChecked && !accessToken) {
-                return finishMail(mail, "retry");
-              }
-              let outcome = "retry";
+              if (!accessToken) return finishMail(mail, "deferred");
               // A trailing slash keeps the site's base path in the link.
               const base = new URL(site);
               base.pathname = base.pathname.replace(/\/*$/, "/");
@@ -253,13 +263,18 @@ export function createMailHandler(
                 mail.kind === "invitation"
                   ? `Set up your SAAIS account using this invitation link: ${link.href}`
                   : bodyText;
+              const messageId = `saais.${mail.kind}.${mail.id}@${site.hostname}`;
+              const raw = buildRawMimeMessage({
+                from: env.sender,
+                to: recipient,
+                subject: mail.subject,
+                text: message,
+                messageId,
+              });
+              await startMail(mail, messageId);
+              // A crash or uncertain Gmail response leaves the durable marker in place.
+              let outcome: DeliveryOutcome = "held";
               try {
-                const raw = buildRawMimeMessage({
-                  from: env.sender,
-                  to: recipient,
-                  subject: mail.subject,
-                  text: message,
-                });
                 const delivery = await fetcher(
                   "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
                   {
@@ -274,15 +289,18 @@ export function createMailHandler(
                   },
                 );
                 if (delivery.ok) outcome = "sent";
-                else if (
+                else if ([401, 403, 429].includes(delivery.status)) {
+                  outcome = "retry";
+                } else if (
+                  delivery.status >= 400 &&
                   delivery.status < 500 &&
-                  ![401, 403, 408, 409, 429].includes(delivery.status)
+                  ![408, 409].includes(delivery.status)
                 ) {
                   outcome = "failed";
                 }
-                await delivery.body?.cancel();
+                await delivery.body?.cancel().catch(() => {});
               } catch {
-                /* Keep queued for exponential backoff retry. */
+                // The sender may have accepted the request before transport failed.
               }
               return finishMail(mail, outcome);
             }),
@@ -296,6 +314,8 @@ export function createMailHandler(
       const interrupted = outcomes.filter(
         (item) => item.status === "rejected",
       ).length;
+      const held = count("held");
+      const deferred = count("deferred");
       if (maintenance?.reconcilePhotos) {
         await maintenance.reconcilePhotos().catch(() => {});
       }
@@ -304,9 +324,11 @@ export function createMailHandler(
           sent: count("sent"),
           retry: count("retry"),
           failed: count("failed"),
+          held,
+          deferred,
           interrupted,
         },
-        { status: interrupted ? 503 : 200 },
+        { status: interrupted || held || deferred ? 503 : 200 },
       );
     } catch {
       return new Response(null, { status: 503 });
