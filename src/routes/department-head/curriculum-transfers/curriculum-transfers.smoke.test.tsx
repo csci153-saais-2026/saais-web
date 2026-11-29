@@ -154,6 +154,44 @@ describe("Curriculum Transfers", () => {
     expect(screen.getByText("Pending review (1)")).toBeDefined();
   });
 
+  it("keeps a stale request open so it can still be rejected", async () => {
+    saaisMockServer.use(
+      http.post(
+        "*/functions/v1/curriculum-transfers/:id/decision",
+        () =>
+          HttpResponse.json(
+            {
+              code: "PT409",
+              message: "The endorsed source curriculum is no longer current.",
+            },
+            { status: 409 },
+          ),
+        { once: true },
+      ),
+    );
+    renderDepartmentHead(<CurriculumTransfersPage />, route);
+    await reviewPrimaryStudent();
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Approve request" }));
+    expect(await dialog.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "The endorsed source curriculum is no longer current. You can still reject this request.",
+    );
+    fireEvent.change(dialog.getByRole("textbox"), {
+      target: { value: "Student is already on the requested curriculum." },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Reject request" }));
+    expect(
+      await screen.findByText(
+        "Request for Sta. Agata, Jerome Daniel S. rejected.",
+      ),
+    ).toBeDefined();
+    await waitFor(() =>
+      expect(screen.getByText("Pending review (1)")).toBeDefined(),
+    );
+    expect(screen.getByText("Decision history (1)")).toBeDefined();
+  });
+
   it("shows loading, a failed read, and a successful retry", async () => {
     const handler = http.get(
       "*/rest/v1/curriculum_transfer_request",
