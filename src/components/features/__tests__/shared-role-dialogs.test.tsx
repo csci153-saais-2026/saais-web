@@ -203,4 +203,18 @@ describe("StudentRecordDialog", () => {
     fireEvent.click(within(footer!).getByRole("button", { name: "Close" }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it("is wide enough for the 920px checklist table without a horizontal scroll", () => {
+    render(
+      <StudentRecordDialog
+        open
+        onOpenChange={() => undefined}
+        student={student}
+        activeTab="checklist"
+        onActiveTabChange={() => undefined}
+      />,
+    );
+    // 1024px dialog - 48px body padding leaves room for checklist-term-table's min-w-[920px].
+    expect(screen.getByRole("dialog").className).toContain("sm:max-w-5xl");
+  });
 });

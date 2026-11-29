@@ -373,7 +373,7 @@ export default function AcademicTermsPage() {
                   </Button>
                   {closure?.is_closed && !termToView.is_locked && (
                     <Button
-                      variant="outline"
+                      className="bg-gold text-gold-foreground hover:bg-gold/90"
                       onClick={() => {
                         setClosureDialog({ mode: "reopen", term: termToView });
                         setTermToViewId(null);

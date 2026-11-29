@@ -381,9 +381,13 @@ describe("Department Staff academic terms", () => {
 
     const currentTerm = screen.getByRole("row", { name: /2026–2027/ });
     fireEvent.click(within(currentTerm).getByText("View term"));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Reopen encoding" }),
-    );
+    const reopen = await screen.findByRole("button", {
+      name: "Reopen encoding",
+    });
+    // Styleguide warning (gold) button.
+    expect(reopen.className).toContain("bg-gold");
+    expect(reopen.className).toContain("text-gold-foreground");
+    fireEvent.click(reopen);
     expect(
       await screen.findByRole("dialog", {
         name: "Reopen department grade encoding",
