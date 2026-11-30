@@ -25,10 +25,14 @@ export function LegalPage({
   }).format(new Date(lastUpdated));
 
   useEffect(() => {
-    if (navigationType === "PUSH") {
-      document.scrollingElement?.scrollTo(0, 0);
+    if (navigationType !== "PUSH") return;
+
+    // Let the browser finish scrolling the previous page's focused link.
+    const frame = window.requestAnimationFrame(() => {
+      document.scrollingElement?.scrollTo({ top: 0, behavior: "instant" });
       heading.current?.focus({ preventScroll: true });
-    }
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [navigationType]);
 
   return (
