@@ -228,11 +228,7 @@ describe("Department Staff academic terms", () => {
     renderPage();
 
     expect(
-      await screen.findByRole(
-        "heading",
-        { name: "Academic terms", level: 1 },
-        { timeout: 5000 },
-      ),
+      await screen.findByRole("heading", { name: "Academic terms", level: 1 }),
     ).toBeTruthy();
     expect(
       screen.getByText(
@@ -385,9 +381,13 @@ describe("Department Staff academic terms", () => {
 
     const currentTerm = screen.getByRole("row", { name: /2026–2027/ });
     fireEvent.click(within(currentTerm).getByText("View term"));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Reopen encoding" }),
-    );
+    const reopen = await screen.findByRole("button", {
+      name: "Reopen encoding",
+    });
+    // Styleguide warning (gold) button.
+    expect(reopen.className).toContain("bg-gold");
+    expect(reopen.className).toContain("text-gold-foreground");
+    fireEvent.click(reopen);
     expect(
       await screen.findByRole("dialog", {
         name: "Reopen department grade encoding",

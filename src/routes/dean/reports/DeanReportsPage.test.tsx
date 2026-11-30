@@ -127,6 +127,49 @@ describe("DeanReportsPage", () => {
     expect(screen.queryByText(/Faculty of Computing/i)).toBeNull();
   });
 
+  it("keeps the previous report visible while the selected department loads", async () => {
+    loginAsMockPersona("dean");
+    renderReportsPage();
+    await screen.findByText("Across DCST and DIS");
+    let finishRequest!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finishRequest = resolve;
+    });
+    saaisMockServer.use(
+      http.get("*/rest/v1/attempt_result", async () => {
+        await pending;
+        return HttpResponse.json([]);
+      }),
+    );
+    const department = screen.getByRole("combobox", { name: "Department" });
+    const oldScroll = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "scrollIntoView",
+    );
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    try {
+      fireEvent.keyDown(department, { key: "Enter" });
+      fireEvent.click(await screen.findByRole("option", { name: "DCST" }));
+      await screen.findByText("Updating report…");
+      expect(screen.getByText("Across DCST and DIS")).toBeTruthy();
+      expect(screen.queryByText("Enrolled in DCST")).toBeNull();
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "Download PDF" })
+          .disabled,
+      ).toBe(true);
+    } finally {
+      if (oldScroll)
+        Object.defineProperty(Element.prototype, "scrollIntoView", oldScroll);
+      else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      finishRequest();
+    }
+    await screen.findByText("Enrolled in DCST");
+    expect(screen.queryByText("Updating report…")).toBeNull();
+  });
+
   it("opens shared cohort students dialog and returns focus to the View students opener on close", async () => {
     loginAsMockPersona("dean");
     renderReportsPage();

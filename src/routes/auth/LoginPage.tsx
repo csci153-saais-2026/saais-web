@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { AuthLayout } from "@/components/features/auth-layout";
 import { Panel } from "@/components/features/panel";
 import { SignInForm } from "@/components/features/sign-in-form";
@@ -150,6 +150,13 @@ export default function LoginPage() {
           onGoogle={handleGoogleSignIn}
           forgotHref="/forgot-password"
         />
+        <nav
+          aria-label="Legal information"
+          className="mt-5 flex flex-wrap gap-x-5 gap-y-2 border-t border-border pt-4 text-sm font-medium text-primary [&_a]:rounded-sm [&_a]:underline [&_a]:underline-offset-4 [&_a]:focus-visible:outline-2 [&_a]:focus-visible:outline-offset-4 [&_a]:focus-visible:outline-ring"
+        >
+          <Link to="/privacy-policy">Privacy Policy</Link>
+          <Link to="/terms-of-use">Terms of Use</Link>
+        </nav>
       </Panel>
     </AuthLayout>
   );
