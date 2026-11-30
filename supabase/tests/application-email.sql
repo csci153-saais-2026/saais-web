@@ -66,6 +66,19 @@ begin
   perform test.assert((select dispatch_message_id = 'fixture@saais.example' and lease is null
     from saais_private.notification_email where notification_id = message_id),
     'The held delivery retains its provider lookup ID');
+  update saais_private.notification_email set available_at = now() - interval '9 minutes'
+    where notification_id = message_id;
+  select c.lease into first_lease from public.saais_claim_held_email(null) c where c.id = message_id;
+  perform test.assert(first_lease is not null and first_lease <> later_lease,
+    'A held message receives a fresh reconciliation lease');
+  perform test.assert(not exists(select 1 from public.saais_claim_held_email(null) c where c.id = message_id),
+    'An active reconciliation lease prevents duplicate claims');
+  perform public.saais_finish_email(message_id,'notification',later_lease,'sent');
+  perform test.assert((select email_delivery_status = 'pending' from public.notification where id = message_id),
+    'A stale sender cannot complete a reconciliation lease');
+  perform public.saais_finish_email(message_id,'notification',first_lease,'sent');
+  perform test.assert((select email_delivery_status = 'sent' from public.notification where id = message_id),
+    'A matching Gmail search completes the notification');
   perform test.assert(not has_function_privilege('authenticated','public.saais_claim_email(text[])', 'EXECUTE'),
     'Browser callers cannot claim or see delivery payloads');
   perform test.assert(not has_function_privilege(
