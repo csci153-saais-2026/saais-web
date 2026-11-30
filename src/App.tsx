@@ -14,6 +14,9 @@ import { RouteFallback } from "@/components/features/route-fallback";
 const LandingPage = lazy(() => import("@/routes/landing/LandingPage"));
 const StyleguidePage = lazy(() => import("@/routes/styleguide/StyleguidePage"));
 const LoginPage = lazy(() => import("@/routes/auth/LoginPage"));
+const PrivacyPolicyPage = lazy(
+  () => import("@/routes/legal/PrivacyPolicyPage"),
+);
 const OAuthCallback = lazy(() => import("@/routes/auth/OAuthCallback"));
 const InvitePage = lazy(() => import("@/routes/auth/InvitePage"));
 const ForgotPasswordPage = lazy(
@@ -88,6 +91,7 @@ function App() {
                 {/* Public routes */}
                 <Route path="/" element={<LandingPage />} />
                 <Route path="/login" element={<LoginPage />} />
+                <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
                 <Route path="/auth/callback" element={<OAuthCallback />} />
                 <Route path="/invite" element={<InvitePage />} />
                 <Route
