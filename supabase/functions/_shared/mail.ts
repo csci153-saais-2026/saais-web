@@ -19,6 +19,13 @@ type Mail = Omit<ClaimedMail, "kind" | "message" | "token"> & {
   token: string | null;
 };
 
+type HeldMail = {
+  id: string;
+  kind: "invitation" | "notification";
+  lease: string;
+  message_id: string;
+};
+
 type TokenPayload = {
   access_token?: unknown;
 };
@@ -151,7 +158,7 @@ export function createMailHandler(
     });
   }
 
-  const lease = (mail: Mail) => ({
+  const lease = (mail: Pick<Mail, "id" | "kind" | "lease">) => ({
     p_id: mail.id,
     p_kind: mail.kind,
     p_lease: mail.lease,
@@ -166,7 +173,10 @@ export function createMailHandler(
       throw new Error("Could not reserve delivery.");
   }
 
-  async function finishMail(mail: Mail, outcome: DeliveryOutcome) {
+  async function finishMail(
+    mail: Pick<Mail, "id" | "kind" | "lease">,
+    outcome: DeliveryOutcome,
+  ) {
     const result = await rpc("saais_finish_email", {
       ...lease(mail),
       p_outcome: outcome,
@@ -231,16 +241,73 @@ export function createMailHandler(
       });
       if (!response.ok) return new Response(null, { status: 503 });
       const messages = (await response.json()) as Mail[];
+      const heldResponse = await rpc("saais_claim_held_email", {
+        p_allowed_recipients: env.recipients ? [...env.recipients] : null,
+      });
+      if (!heldResponse.ok) return new Response(null, { status: 503 });
+      const heldMessages = (await heldResponse.json()) as HeldMail[];
       const hasEligibleRecipient = messages.some((mail) => {
         const recipient = extractEmailAddress(mail.email);
         if (!recipient) return false;
         return !env.recipients || env.recipients.has(recipient.toLowerCase());
       });
-      const accessToken = hasEligibleRecipient
-        ? await refreshAccessToken().catch(() => null)
-        : null;
+      const accessToken =
+        hasEligibleRecipient || heldMessages.length > 0
+          ? await refreshAccessToken().catch(() => null)
+          : null;
 
       const outcomes: PromiseSettledResult<string>[] = [];
+      for (const mail of heldMessages) {
+        outcomes.push(
+          await (async (): Promise<PromiseSettledResult<string>> => {
+            try {
+              if (!accessToken)
+                return {
+                  status: "fulfilled",
+                  value: await finishMail(mail, "held"),
+                };
+              const search = new URL(
+                "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+              );
+              search.searchParams.set(
+                "q",
+                `in:sent rfc822msgid:<${mail.message_id}>`,
+              );
+              search.searchParams.set("maxResults", "1");
+              const result = await fetcher(search, {
+                headers: { Authorization: `Bearer ${accessToken}` },
+                signal: AbortSignal.timeout(5000),
+              });
+              if (!result.ok) {
+                await result.body?.cancel().catch(() => {});
+                return {
+                  status: "fulfilled",
+                  value: await finishMail(mail, "held"),
+                };
+              }
+              const data = await result.json();
+              if (
+                !data ||
+                (data.messages !== undefined && !Array.isArray(data.messages))
+              ) {
+                return {
+                  status: "fulfilled",
+                  value: await finishMail(mail, "held"),
+                };
+              }
+              return {
+                status: "fulfilled",
+                value: await finishMail(
+                  mail,
+                  data.messages?.length ? "sent" : "retry",
+                ),
+              };
+            } catch (reason) {
+              return { status: "rejected", reason };
+            }
+          })(),
+        );
+      }
       for (let offset = 0; offset < messages.length; offset += 4) {
         outcomes.push(
           ...(await Promise.allSettled(

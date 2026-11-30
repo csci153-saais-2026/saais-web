@@ -19,7 +19,7 @@
 
 1. Open [Google OAuth 2.0 Playground](https://developers.google.com/oauthplayground/).
 2. Click the **gear icon** (top right) → check **Use your own OAuth credentials** → paste your **OAuth Client ID** and **OAuth Client secret**.
-3. In Step 1 (left panel), expand **Gmail API v1** and select `https://www.googleapis.com/auth/gmail.send` (or paste it into the scope input).
+3. In Step 1 (left panel), select both `https://www.googleapis.com/auth/gmail.send` and `https://www.googleapis.com/auth/gmail.readonly`. The latter permits the worker to search the sender's mailbox for messages with uncertain delivery outcomes.
 4. Click **Authorize APIs** and sign into the Gmail account that will send SAAIS emails.
 5. In Step 2, click **Exchange authorization code for tokens** and copy the **Refresh token**.
 
@@ -60,12 +60,12 @@ write leave the marker in place so Cron cannot automatically send the same
 message again.
 
 Monitor HTTP 503 responses and the `held`, `deferred`, and `interrupted` counts.
-An OAuth refresh failure releases the lease, restores the attempt, and delays
-the next claim by one minute. For an uncertain send, search the sender's Gmail
-Sent folder by the stored Message-ID. If it shows the message was sent, record
-the notification as sent or retire the invitation's queue row while retaining
-its activation link. If the provider confirms rejection, release the matching
-held row for another attempt. An unresolved result stays held.
+An OAuth refresh failure releases the lease and consumes an attempt, up to the
+existing eight-attempt limit. Held messages are checked after a delay using
+Gmail's `rfc822msgid:` search. A match is marked sent. A successful search with
+no match releases the message for retry. Search failures leave the message held.
+Gmail search indexing can be delayed, so an absent result cannot guarantee that
+Gmail did not accept a message. This recovery path can still produce duplicates.
 
 Operators can inspect unresolved dispatches using approved database access.
 Select the ID, `dispatch_message_id`, and `available_at` from

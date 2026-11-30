@@ -22,8 +22,8 @@ begin
   perform test.assert(not exists(select 1 from public.saais_claim_email(null) c where c.id = message_id),
     'An active lease prevents duplicate delivery');
   perform public.saais_finish_email(message_id,'notification',first_lease,'deferred');
-  perform test.assert((select attempts = 0 and lease is null from saais_private.notification_email
-    where notification_id = message_id), 'OAuth deferral returns the attempt to the queue');
+  perform test.assert((select attempts = 1 and lease is null from saais_private.notification_email
+    where notification_id = message_id), 'OAuth deferral consumes an attempt');
   update saais_private.notification_email set available_at = now() - interval '1 second'
     where notification_id = message_id;
   select c.lease into first_lease from public.saais_claim_email(null) c where c.id = message_id;
