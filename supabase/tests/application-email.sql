@@ -1,4 +1,5 @@
 do $$
+#variable_conflict use_variable
 declare
   student uuid := '00000005-0000-4000-8000-000000000000';
   message_id uuid;
