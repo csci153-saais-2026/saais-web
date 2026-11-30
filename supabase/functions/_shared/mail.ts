@@ -241,73 +241,16 @@ export function createMailHandler(
       });
       if (!response.ok) return new Response(null, { status: 503 });
       const messages = (await response.json()) as Mail[];
-      const heldResponse = await rpc("saais_claim_held_email", {
-        p_allowed_recipients: env.recipients ? [...env.recipients] : null,
-      });
-      if (!heldResponse.ok) return new Response(null, { status: 503 });
-      const heldMessages = (await heldResponse.json()) as HeldMail[];
       const hasEligibleRecipient = messages.some((mail) => {
         const recipient = extractEmailAddress(mail.email);
         if (!recipient) return false;
         return !env.recipients || env.recipients.has(recipient.toLowerCase());
       });
-      const accessToken =
-        hasEligibleRecipient || heldMessages.length > 0
-          ? await refreshAccessToken().catch(() => null)
-          : null;
+      let accessToken = hasEligibleRecipient
+        ? await refreshAccessToken().catch(() => null)
+        : null;
 
       const outcomes: PromiseSettledResult<string>[] = [];
-      for (const mail of heldMessages) {
-        outcomes.push(
-          await (async (): Promise<PromiseSettledResult<string>> => {
-            try {
-              if (!accessToken)
-                return {
-                  status: "fulfilled",
-                  value: await finishMail(mail, "held"),
-                };
-              const search = new URL(
-                "https://gmail.googleapis.com/gmail/v1/users/me/messages",
-              );
-              search.searchParams.set(
-                "q",
-                `in:sent rfc822msgid:<${mail.message_id}>`,
-              );
-              search.searchParams.set("maxResults", "1");
-              const result = await fetcher(search, {
-                headers: { Authorization: `Bearer ${accessToken}` },
-                signal: AbortSignal.timeout(5000),
-              });
-              if (!result.ok) {
-                await result.body?.cancel().catch(() => {});
-                return {
-                  status: "fulfilled",
-                  value: await finishMail(mail, "held"),
-                };
-              }
-              const data = await result.json();
-              if (
-                !data ||
-                (data.messages !== undefined && !Array.isArray(data.messages))
-              ) {
-                return {
-                  status: "fulfilled",
-                  value: await finishMail(mail, "held"),
-                };
-              }
-              return {
-                status: "fulfilled",
-                value: await finishMail(
-                  mail,
-                  data.messages?.length ? "sent" : "retry",
-                ),
-              };
-            } catch (reason) {
-              return { status: "rejected", reason };
-            }
-          })(),
-        );
-      }
       for (let offset = 0; offset < messages.length; offset += 4) {
         outcomes.push(
           ...(await Promise.allSettled(
@@ -372,6 +315,65 @@ export function createMailHandler(
               return finishMail(mail, outcome);
             }),
           )),
+        );
+      }
+      const heldResponse = await rpc("saais_claim_held_email", {
+        p_allowed_recipients: env.recipients ? [...env.recipients] : null,
+      });
+      if (!heldResponse.ok) return new Response(null, { status: 503 });
+      const heldMessages = (await heldResponse.json()) as HeldMail[];
+      if (!hasEligibleRecipient && heldMessages.length > 0) {
+        accessToken = await refreshAccessToken().catch(() => null);
+      }
+      for (const mail of heldMessages) {
+        outcomes.push(
+          await (async (): Promise<PromiseSettledResult<string>> => {
+            try {
+              if (!accessToken)
+                return {
+                  status: "fulfilled",
+                  value: await finishMail(mail, "held"),
+                };
+              const search = new URL(
+                "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+              );
+              search.searchParams.set(
+                "q",
+                `in:sent rfc822msgid:<${mail.message_id}>`,
+              );
+              search.searchParams.set("maxResults", "1");
+              const result = await fetcher(search, {
+                headers: { Authorization: `Bearer ${accessToken}` },
+                signal: AbortSignal.timeout(5000),
+              });
+              if (!result.ok) {
+                await result.body?.cancel().catch(() => {});
+                return {
+                  status: "fulfilled",
+                  value: await finishMail(mail, "held"),
+                };
+              }
+              const data = await result.json();
+              if (
+                !data ||
+                (data.messages !== undefined && !Array.isArray(data.messages))
+              ) {
+                return {
+                  status: "fulfilled",
+                  value: await finishMail(mail, "held"),
+                };
+              }
+              return {
+                status: "fulfilled",
+                value: await finishMail(
+                  mail,
+                  data.messages?.length ? "sent" : "retry",
+                ),
+              };
+            } catch (reason) {
+              return { status: "rejected", reason };
+            }
+          })(),
         );
       }
       const count = (value: string) =>

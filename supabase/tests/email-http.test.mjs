@@ -48,6 +48,51 @@ function decodeMime(rawBase64Url) {
   return { headerBlock, body };
 }
 
+test("ordinary mail finishes before held mail is claimed", async () => {
+  const config = readMailEnvironment(
+    (key) =>
+      ({
+        ...settings,
+        SAAIS_MAIL_ENVIRONMENT: "production",
+      })[key],
+  );
+  const events = [];
+  const handler = createHandler(config, async (url, options) => {
+    const address = String(url);
+    if (address.endsWith("/saais_claim_email"))
+      return Response.json([
+        {
+          id,
+          lease: session,
+          kind: "notification",
+          email: "mail@example.test",
+          subject: "Notification",
+          message: "Hello",
+          token: null,
+        },
+      ]);
+    if (address === "https://oauth2.googleapis.com/token")
+      return Response.json({ access_token: "access" });
+    if (address.endsWith("/saais_start_email")) {
+      events.push("reserved");
+      return Response.json(true);
+    }
+    if (address.endsWith("/messages/send"))
+      return Response.json({ id: "sent" });
+    if (address.endsWith("/saais_finish_email")) {
+      events.push("finished");
+      return new Response(null, { status: 204 });
+    }
+    if (address.endsWith("/saais_claim_held_email")) {
+      events.push("held claim");
+      return Response.json([]);
+    }
+    throw new Error(`Unexpected request: ${address}`);
+  });
+  assert.equal((await send(handler)).status, 200);
+  assert.deepEqual(events, ["reserved", "finished", "held claim"]);
+});
+
 for (const [name, response, expected] of [
   ["found", Response.json({ messages: [{ id: "sent-id" }] }), "sent"],
   ["absent", Response.json({ resultSizeEstimate: 0 }), "retry"],
@@ -172,7 +217,7 @@ test("token refresh failures defer claimed mail and permanent 400 rejections mar
     lease: session,
     kind: "notification",
     email: "mail-fixture@example.test",
-    subject: "Advising update â€” review required",
+    subject: "Advising update — review required",
     message: "Sign in to SAAIS to read your new notification.",
     token: null,
   };
@@ -302,7 +347,7 @@ test("Gmail MIME normalizes folded headers and encodes UTF-8 subjects and displa
     lease: session,
     kind: "notification",
     email: "mail-fixture@example.test",
-    subject: "Advising update\r\nâ€“ review required",
+    subject: "Advising update\r\n– review required",
     message: "Sign in to SAAIS to read your new notification.",
     token: null,
   };
@@ -310,7 +355,7 @@ test("Gmail MIME normalizes folded headers and encodes UTF-8 subjects and displa
     (name) =>
       ({
         ...settings,
-        SAAIS_MAIL_FROM: "JosÃ© Reyes <fixture@gmail.com>",
+        SAAIS_MAIL_FROM: "José Reyes <fixture@gmail.com>",
         SAAIS_MAIL_ALLOWED_RECIPIENTS: mail.email,
       })[name],
   );
@@ -335,14 +380,14 @@ test("Gmail MIME normalizes folded headers and encodes UTF-8 subjects and displa
   const encode = (text) =>
     `=?UTF-8?B?${Buffer.from(text).toString("base64")}?=`;
   assert.deepEqual(headers.split("\r\n").slice(0, 3), [
-    `From: ${encode("JosÃ© Reyes")} <fixture@gmail.com>`,
+    `From: ${encode("José Reyes")} <fixture@gmail.com>`,
     `To: ${mail.email}`,
-    `Subject: ${encode("Advising update â€“ review required")}`,
+    `Subject: ${encode("Advising update – review required")}`,
   ]);
 
   let invalidSenderCalls = 0;
   const invalidSenderHandler = createMailHandler(
-    { ...config, sender: "JosÃ©\r\nReyes <fixture@gmail.com>" },
+    { ...config, sender: "José\r\nReyes <fixture@gmail.com>" },
     async () => {
       invalidSenderCalls++;
       return Response.json([]);
