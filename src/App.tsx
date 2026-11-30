@@ -17,6 +17,7 @@ const LoginPage = lazy(() => import("@/routes/auth/LoginPage"));
 const PrivacyPolicyPage = lazy(
   () => import("@/routes/legal/PrivacyPolicyPage"),
 );
+const TermsOfUsePage = lazy(() => import("@/routes/legal/TermsOfUsePage"));
 const OAuthCallback = lazy(() => import("@/routes/auth/OAuthCallback"));
 const InvitePage = lazy(() => import("@/routes/auth/InvitePage"));
 const ForgotPasswordPage = lazy(
@@ -92,6 +93,7 @@ function App() {
                 <Route path="/" element={<LandingPage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+                <Route path="/terms-of-use" element={<TermsOfUsePage />} />
                 <Route path="/auth/callback" element={<OAuthCallback />} />
                 <Route path="/invite" element={<InvitePage />} />
                 <Route
