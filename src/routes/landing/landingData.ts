@@ -751,9 +751,10 @@ export const FOOTER_SIGN_IN_NOTE =
 export const FOOTER_LEGAL = {
   copyright: "© 2026 SAAIS Project Team · [Institution]. All rights reserved.",
   links: [
-    "Privacy notice",
-    "Data retention",
-    "Accessibility statement",
-    "Status",
+    { label: "Privacy Policy", href: "/privacy-policy" },
+    { label: "Terms of Use", href: "/terms-of-use" },
+    { label: "Data retention" },
+    { label: "Accessibility statement" },
+    { label: "Status" },
   ] as const,
 } as const;

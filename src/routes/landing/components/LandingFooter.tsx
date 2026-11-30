@@ -105,9 +105,19 @@ export function LandingFooter() {
         <div className="mt-11 flex flex-wrap items-center justify-between gap-5 border-t border-[#F6F2E4]/[0.12] pt-6 text-[12.5px] text-[#F6F2E4]/[0.45]">
           <div>{FOOTER_LEGAL.copyright}</div>
           <div className="flex flex-wrap gap-6">
-            {FOOTER_LEGAL.links.map((label) => (
-              <span key={label}>{label}</span>
-            ))}
+            {FOOTER_LEGAL.links.map((item) =>
+              "href" in item ? (
+                <Link
+                  key={item.label}
+                  to={item.href}
+                  className="rounded-sm text-background/75 underline underline-offset-4 hover:text-background focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-background"
+                >
+                  {item.label}
+                </Link>
+              ) : (
+                <span key={item.label}>{item.label}</span>
+              ),
+            )}
           </div>
         </div>
       </div>
