@@ -6,6 +6,7 @@ declare
   first_lease uuid;
   later_lease uuid;
   original_email text;
+  test_email text := 'mail-fixture@vsu.edu.ph';
 begin
   select email into original_email from public.profile where id = student;
   insert into public.notification(recipient_id,kind,event_type,title,body,email_delivery_status)
@@ -16,7 +17,7 @@ begin
     'Production claims do not lease outside recipients');
   perform test.assert(not exists(select 1 from public.saais_claim_email(array['outsider@example.test']) c where c.id = message_id),
     'An explicit allowlist cannot bypass the institutional domain');
-  update public.profile set email = original_email where id = student;
+  update public.profile set email = test_email where id = student;
   perform test.assert(not exists(select 1 from public.saais_claim_email(array[]::text[]) c where c.id = message_id),
     'An empty allowlist claims no mail');
   perform test.assert(not exists(select 1 from public.saais_claim_email(array['unapproved@example.test']) c where c.id = message_id),
@@ -80,7 +81,7 @@ begin
   update public.profile set email = 'outsider@example.test' where id = student;
   perform test.assert(not exists(select 1 from public.saais_claim_held_email(null) c where c.id = message_id),
     'Held mail recovery does not lease outside recipients');
-  update public.profile set email = original_email where id = student;
+  update public.profile set email = test_email where id = student;
   select c.lease into first_lease from public.saais_claim_held_email(null) c where c.id = message_id;
   perform test.assert(first_lease is not null and first_lease <> later_lease,
     'A held message receives a fresh reconciliation lease');
@@ -97,5 +98,6 @@ begin
   perform test.assert(not has_function_privilege(
     'authenticated','public.saais_start_email(uuid,text,uuid,text)', 'EXECUTE'),
     'Browser callers cannot reserve deliveries');
+  update public.profile set email = original_email where id = student;
 end;
 $$;
