@@ -33,7 +33,7 @@ Set these secrets for `mail-delivery` and redeploy:
 - `SAAIS_MAIL_FROM` (optional) — e.g. `SAAIS <youraccount@gmail.com>` (defaults to the authenticated Gmail account)
 - `SAAIS_SITE_URL` — HTTPS base URL of the SAAIS frontend
 - `SAAIS_MAIL_WORKER_SECRET` — shared secret checked via the `x-saais-mail-secret` header
-- `SAAIS_MAIL_ALLOWED_RECIPIENTS` (staging/test) or `SAAIS_MAIL_ENVIRONMENT=production` (unrestricted production with `SAAIS_MAIL_ALLOWED_RECIPIENTS` unset)
+- `SAAIS_MAIL_ALLOWED_RECIPIENTS` (staging/test) or `SAAIS_MAIL_ENVIRONMENT=production` (all eligible VSU recipients with `SAAIS_MAIL_ALLOWED_RECIPIENTS` unset). The worker and claim functions restrict recipients to `@vsu.edu.ph`, even when an explicit allowlist is set.
 
 ## 4. Schedule the Mail Worker
 

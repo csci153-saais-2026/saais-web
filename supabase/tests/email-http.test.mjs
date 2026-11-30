@@ -48,6 +48,37 @@ function decodeMime(rawBase64Url) {
   return { headerBlock, body };
 }
 
+for (const email of [
+  "person@example.test",
+  "person@vsu.edu.ph.example.test",
+  "person@sub.vsu.edu.ph",
+]) {
+  for (const kind of ["invitation", "notification"]) {
+    test(`production blocks ${kind} to ${email}`, async () => {
+      const config = readMailEnvironment(
+        (key) =>
+          ({
+            ...settings,
+            SAAIS_MAIL_ENVIRONMENT: "production",
+          })[key],
+      );
+      const outcomes = [];
+      const handler = createMailHandler(config, async (url, options) => {
+        if (url.endsWith("/saais_claim_email")) {
+          return Response.json([{ id, lease: session, kind, email }]);
+        }
+        if (url.endsWith("/saais_finish_email")) {
+          outcomes.push(JSON.parse(options.body).p_outcome);
+          return new Response(null, { status: 204 });
+        }
+        throw new Error(`Unexpected network request: ${url}`);
+      });
+      assert.equal((await send(handler)).status, 200);
+      assert.deepEqual(outcomes, ["failed"]);
+    });
+  }
+}
+
 test("ordinary mail finishes before held mail is claimed", async () => {
   const config = readMailEnvironment(
     (key) =>
@@ -65,7 +96,7 @@ test("ordinary mail finishes before held mail is claimed", async () => {
           id,
           lease: session,
           kind: "notification",
-          email: "mail@example.test",
+          email: "mail@vsu.edu.ph",
           subject: "Notification",
           message: "Hello",
           token: null,
@@ -149,7 +180,7 @@ test("mail delivery refreshes OAuth once per run and retries transient Gmail API
     id,
     lease: session,
     kind: "invitation",
-    email: "mail-fixture@example.test",
+    email: "mail-fixture@vsu.edu.ph",
     subject: "Invitation",
     message: null,
     token,
@@ -196,7 +227,7 @@ test("mail delivery refreshes OAuth once per run and retries transient Gmail API
     const { headerBlock, body } = decodeMime(JSON.parse(options.body).raw);
     sentHeaders.push(headerBlock.match(/^Message-ID: <(.+)>$/m)?.[1]);
     assert.match(headerBlock, /^From: "SAAIS Advising" <fixture@gmail\.com>/m);
-    assert.match(headerBlock, /^To: mail-fixture@example\.test$/m);
+    assert.match(headerBlock, /^To: mail-fixture@vsu\.edu\.ph$/m);
     assert.ok(body.includes("/invite#token="));
     return new Response(null, { status: sendAttempts === 1 ? 429 : 200 });
   });
@@ -216,7 +247,7 @@ test("token refresh failures defer claimed mail and permanent 400 rejections mar
     id,
     lease: session,
     kind: "notification",
-    email: "mail-fixture@example.test",
+    email: "mail-fixture@vsu.edu.ph",
     subject: "Advising update — review required",
     message: "Sign in to SAAIS to read your new notification.",
     token: null,
@@ -271,7 +302,7 @@ for (const failure of ["transport", "provider", "finish", "reservation"]) {
       id,
       lease: session,
       kind: "notification",
-      email: "mail-fixture@example.test",
+      email: "mail-fixture@vsu.edu.ph",
       subject: "Notification",
       message: "Test notification",
       token: null,
@@ -330,7 +361,7 @@ for (const failure of ["transport", "provider", "finish", "reservation"]) {
 test("empty queues do not request an OAuth access token", async () => {
   const config = readMailEnvironment(
     (name) =>
-      ({ ...settings, SAAIS_MAIL_ALLOWED_RECIPIENTS: "allowed@example.test" })[
+      ({ ...settings, SAAIS_MAIL_ALLOWED_RECIPIENTS: "allowed@vsu.edu.ph" })[
         name
       ],
   );
@@ -346,7 +377,7 @@ test("Gmail MIME normalizes folded headers and encodes UTF-8 subjects and displa
     id,
     lease: session,
     kind: "notification",
-    email: "mail-fixture@example.test",
+    email: "mail-fixture@vsu.edu.ph",
     subject: "Advising update\r\n– review required",
     message: "Sign in to SAAIS to read your new notification.",
     token: null,
@@ -402,7 +433,7 @@ test("invitation links keep the site's base path", async () => {
     id,
     lease: session,
     kind: "invitation",
-    email: "mail-fixture@example.test",
+    email: "mail-fixture@vsu.edu.ph",
     subject: "Invitation",
     message: null,
     token,
@@ -473,7 +504,7 @@ test("an unapproved queued invitation is held, then sent after the allowlist is 
     id,
     lease: session,
     kind: "invitation",
-    email: "mail-fixture@example.test",
+    email: "mail-fixture@vsu.edu.ph",
     subject: "Invitation",
     message: null,
     token,
@@ -521,11 +552,11 @@ test("an unapproved queued invitation is held, then sent after the allowlist is 
       },
     );
 
-  assert.equal((await send(worker("another@example.test"))).status, 200);
+  assert.equal((await send(worker("another@vsu.edu.ph"))).status, 200);
   assert.equal(state, "queued");
   assert.equal(providerCalls, 0);
 
-  const result = await send(worker(" MAIL-FIXTURE@example.test "));
+  const result = await send(worker(" MAIL-FIXTURE@vsu.edu.ph "));
   assert.equal(result.status, 200);
   assert.equal((await result.json()).sent, 1);
   assert.equal(state, "sent");
@@ -551,7 +582,7 @@ test("explicit production mode preserves unrestricted claims when no list is sup
 test("a claimed disallowed recipient is marked failed without sending email", async () => {
   const config = readMailEnvironment(
     (name) =>
-      ({ ...settings, SAAIS_MAIL_ALLOWED_RECIPIENTS: "allowed@example.test" })[
+      ({ ...settings, SAAIS_MAIL_ALLOWED_RECIPIENTS: "allowed@vsu.edu.ph" })[
         name
       ],
   );
@@ -580,7 +611,7 @@ test("a claimed disallowed recipient is marked failed without sending email", as
 test("mail delivery runs optional photo cleanup hook without failing mail responses", async () => {
   const config = readMailEnvironment(
     (name) =>
-      ({ ...settings, SAAIS_MAIL_ALLOWED_RECIPIENTS: "allowed@example.test" })[
+      ({ ...settings, SAAIS_MAIL_ALLOWED_RECIPIENTS: "allowed@vsu.edu.ph" })[
         name
       ],
   );

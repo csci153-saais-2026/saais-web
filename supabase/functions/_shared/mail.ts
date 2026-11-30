@@ -45,6 +45,10 @@ function extractEmailAddress(value: string) {
   return /^[^<>@\s]+@[^<>@\s]+$/.test(trimmed) ? trimmed : "";
 }
 
+function isInstitutionalRecipient(address: string) {
+  return /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@vsu\.edu\.ph$/i.test(address);
+}
+
 function toBase64(bytes: Uint8Array) {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -243,7 +247,7 @@ export function createMailHandler(
       const messages = (await response.json()) as Mail[];
       const hasEligibleRecipient = messages.some((mail) => {
         const recipient = extractEmailAddress(mail.email);
-        if (!recipient) return false;
+        if (!isInstitutionalRecipient(recipient)) return false;
         return !env.recipients || env.recipients.has(recipient.toLowerCase());
       });
       let accessToken = hasEligibleRecipient
@@ -257,7 +261,7 @@ export function createMailHandler(
             messages.slice(offset, offset + 4).map(async (mail) => {
               const recipient = extractEmailAddress(mail.email);
               if (
-                !recipient ||
+                !isInstitutionalRecipient(recipient) ||
                 (env.recipients && !env.recipients.has(recipient.toLowerCase()))
               ) {
                 return finishMail(mail, "failed");
