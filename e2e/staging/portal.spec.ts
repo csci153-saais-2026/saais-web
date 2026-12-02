@@ -2,13 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 
 const portals = {
   student: ["/student/profile", "Your student profile."],
-  adviser: ["/adviser/advisees", "Advisees"],
+  adviser: ["/adviser/advisees", "Know your students."],
   department_head: [
     "/department-head/curriculum-transfers",
     "Curriculum transfers",
   ],
   department_staff: ["/department-staff/students", "Students"],
-  dean: ["/dean/reports", "Faculty reports"],
+  dean: ["/dean/reports", "Reports"],
   admin: ["/admin/accounts", "Accounts and roles"],
 } as const;
 
@@ -127,6 +127,15 @@ for (const role of Object.keys(portals) as Role[]) {
       form.getByRole("button", { name: "Sign in", exact: true }).click(),
     ]);
     expect(login.ok(), `Supabase accepted the ${role} session`).toBe(true);
+    const studentSession =
+      role === "student"
+        ? ((await login.json()) as {
+            access_token?: string;
+            user?: { id?: string };
+          })
+        : null;
+    const studentApiKey =
+      role === "student" ? await login.request().headerValue("apikey") : null;
     await expect(page).toHaveURL((url) => url.pathname !== "/login");
 
     const gatewayRead = () =>
@@ -158,13 +167,8 @@ for (const role of Object.keys(portals) as Role[]) {
     ).toBeVisible();
 
     if (role === "student") {
-      const session = (await login.json()) as {
-        access_token?: string;
-        user?: { id?: string };
-      };
-      const studentId = session.user?.id;
-      const key = await login.request().headerValue("apikey");
-      if (!session.access_token || !studentId || !key) {
+      const studentId = studentSession?.user?.id;
+      if (!studentSession?.access_token || !studentId || !studentApiKey) {
         throw new Error(
           "The student QA sign-in did not provide a Supabase session.",
         );
@@ -178,8 +182,8 @@ for (const role of Object.keys(portals) as Role[]) {
           page.request.get(checklistUrl.href, {
             params: { limit: "1", offset: String(offset) },
             headers: {
-              apikey: key,
-              Authorization: `Bearer ${session.access_token}`,
+              apikey: studentApiKey,
+              Authorization: `Bearer ${studentSession.access_token}`,
             },
             maxRedirects: 0,
           }),
