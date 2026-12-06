@@ -6,6 +6,22 @@ import type {
   FacultyDepartmentReport,
 } from "@/routes/dean/types";
 
+/** Shown wherever an average cannot be computed, such as a faculty with no grades yet. */
+export const GWA_NOT_AVAILABLE = "N/A";
+
+/** Formats a GWA to two decimals; null, undefined and non-finite values become "N/A". */
+export function formatGwa(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value.toFixed(2)
+    : GWA_NOT_AVAILABLE;
+}
+
+function meanOf(values: readonly number[]): number | null {
+  return values.length
+    ? values.reduce((sum, value) => sum + value, 0) / values.length
+    : null;
+}
+
 function formatDepartmentList(labels: readonly string[]): string {
   if (labels.length === 0) return "Across all faculty departments";
   if (labels.length === 1) return `Across ${labels[0]}`;
@@ -136,14 +152,14 @@ export function buildFacultyDepartmentReport({
     .map((s) => s.gwa)
     .filter((g): g is number => typeof g === "number" && Number.isFinite(g));
 
-  const computedMeanGwa =
-    summary?.average_gwa != null
-      ? summary.average_gwa.toFixed(2)
-      : selectedDepartment === "All departments"
-        ? facultyReport.average_gwa.toFixed(2)
-        : gwas.length
-          ? (gwas.reduce((sum, g) => sum + g, 0) / gwas.length).toFixed(2)
-          : "0.00";
+  // The API returns null averages when there are no grades to aggregate.
+  const computedMeanGwa = formatGwa(
+    summary?.average_gwa ??
+      (selectedDepartment === "All departments"
+        ? facultyReport.average_gwa
+        : null) ??
+      meanOf(gwas),
+  );
 
   const studentsCount =
     summary?.student_count ??
@@ -153,7 +169,7 @@ export function buildFacultyDepartmentReport({
 
   const deficienciesCount =
     selectedDepartment === "All departments"
-      ? facultyReport.with_deficiencies_count
+      ? (facultyReport.with_deficiencies_count ?? 0)
       : scopedStudents.filter((s) => s.deficiencies_count > 0).length;
 
   const batchGroups = new Map<string, ApiSchema<"StudentRosterItem">[]>();
@@ -170,9 +186,8 @@ export function buildFacultyDepartmentReport({
     const groupGwas = group
       .map((s) => s.gwa)
       .filter((g): g is number => typeof g === "number" && Number.isFinite(g));
-    const meanGwa = groupGwas.length
-      ? (groupGwas.reduce((sum, g) => sum + g, 0) / groupGwas.length).toFixed(2)
-      : "—";
+    const groupMean = meanOf(groupGwas);
+    const meanGwa = groupMean == null ? "—" : formatGwa(groupMean);
 
     batchRows.push({
       batch,
@@ -186,7 +201,7 @@ export function buildFacultyDepartmentReport({
       studentNumber: s.student_number,
       name: s.full_name,
       curriculum: s.curriculum_label,
-      gwa: typeof s.gwa === "number" ? s.gwa.toFixed(2) : "—",
+      gwa: formatGwa(s.gwa),
     }));
   }
 

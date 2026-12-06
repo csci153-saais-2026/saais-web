@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { getResponse, http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router";
 import {
   afterAll,
@@ -23,6 +23,7 @@ import {
   logoutMockPersona,
   resetMockDatabase,
 } from "@/mocks";
+import { saaisMswHandlers } from "@/mocks/handlers";
 import { saaisMockServer } from "@/mocks/node";
 import DeanReportsPage from "@/routes/dean/reports/DeanReportsPage";
 
@@ -125,6 +126,41 @@ describe("DeanReportsPage", () => {
       screen.getByText("Faculty information is unavailable for this account."),
     ).toBeTruthy();
     expect(screen.queryByText(/Faculty of Computing/i)).toBeNull();
+  });
+
+  it("renders N/A instead of crashing when the report has no grade data", async () => {
+    loginAsMockPersona("dean");
+    // Same payload the mock API returns, with every average nulled the way the
+    // server returns AVG() over zero rows, and an empty student roster.
+    saaisMockServer.use(
+      http.get("*/functions/v1/reports/faculty", async ({ request }) => {
+        const original = await getResponse(saaisMswHandlers, request);
+        const report = (await original!.json()) as {
+          average_gwa: number | null;
+          department_summaries: { average_gwa: number | null }[];
+        };
+        return HttpResponse.json({
+          ...report,
+          average_gwa: null,
+          department_summaries: report.department_summaries.map((summary) => ({
+            ...summary,
+            average_gwa: null,
+          })),
+        });
+      }),
+      http.get("*/functions/v1/students", async ({ request }) => {
+        const original = await getResponse(saaisMswHandlers, request);
+        const roster = (await original!.json()) as Record<string, unknown>;
+        return HttpResponse.json({ ...roster, items: [], total_count: 0 });
+      }),
+    );
+    renderReportsPage();
+
+    expect((await screen.findAllByText("N/A")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Mean GWA").length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(
+      /NaN|null|could not be displayed/,
+    );
   });
 
   it("keeps the previous report visible while the selected department loads", async () => {
