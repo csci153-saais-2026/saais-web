@@ -91,6 +91,12 @@ function GradeAction({
     open && completedInc,
     () => getIncResolution(studentId, attempt.id),
   );
+  // Opening or closing the dialog clears its error, so a reopened dialog never
+  // shows a message from an earlier attempt.
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    setError("");
+  }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
@@ -162,7 +168,7 @@ function GradeAction({
             midterm ? "midterm" : "final",
           );
       } else throw new Error("Select a grade to correct.");
-      setOpen(false);
+      changeOpen(false);
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save grade.");
@@ -171,7 +177,7 @@ function GradeAction({
     }
   }
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
         <Button variant={inc ? "default" : "outline"} size="sm">
           {inc ? "Resolve INC" : "Correct grade"}
@@ -262,7 +268,7 @@ function GradeAction({
               type="button"
               variant="ghost"
               disabled={saving}
-              onClick={() => setOpen(false)}
+              onClick={() => changeOpen(false)}
             >
               Cancel
             </Button>

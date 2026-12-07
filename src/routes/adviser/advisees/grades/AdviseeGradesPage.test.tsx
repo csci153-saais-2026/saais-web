@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import type { ApiSchema } from "@/lib/api";
@@ -435,5 +436,55 @@ describe("selected grade actions", () => {
     expect(document.querySelector("[skullet-status]")?.textContent).toContain(
       "Loading",
     );
+  });
+});
+
+describe("grade action dialog errors", () => {
+  const ordinary = {
+    ...attempt,
+    recorded_status: "currently_enrolled",
+    effective_status: "currently_enrolled",
+  } as ApiSchema<"AttemptResult">;
+
+  async function failCorrection() {
+    vi.mocked(getGrades).mockResolvedValue({
+      ...response,
+      terms: response.terms.map((term) => ({ ...term, attempts: [ordinary] })),
+    });
+    vi.mocked(correctGrade).mockRejectedValue(new Error("Term locked"));
+    render(page());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Correct grade" }),
+    );
+    fireEvent.change(screen.getByLabelText("Midterm grade"), {
+      target: { value: "4.75" },
+    });
+    fireEvent.change(screen.getByLabelText("Reason for change"), {
+      target: { value: "Correction" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save grade" }));
+    expect(
+      await within(screen.getByRole("dialog")).findByText("Term locked"),
+    ).toBeTruthy();
+  }
+
+  it("clears a failed correction when the dialog is cancelled and reopened", async () => {
+    await failCorrection();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Correct grade" }));
+    await screen.findByRole("dialog");
+    expect(screen.queryByText("Term locked")).toBeNull();
+  });
+
+  it("clears a failed correction when the dialog is dismissed with Escape", async () => {
+    await failCorrection();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Correct grade" }));
+    await screen.findByRole("dialog");
+    expect(screen.queryByText("Term locked")).toBeNull();
   });
 });
