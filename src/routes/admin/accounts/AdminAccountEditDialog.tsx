@@ -36,6 +36,7 @@ export function AdminAccountEditDialog({
   departments,
   submitting,
   submissionError,
+  isCurrentAccount = false,
   onOpenChange,
   onSubmit,
 }: {
@@ -44,6 +45,8 @@ export function AdminAccountEditDialog({
   departments: readonly Department[];
   submitting: boolean;
   submissionError: string | null;
+  /** True when this is the signed-in admin's own account. */
+  isCurrentAccount?: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (request: ApiSchema<"AdminProfileUpdate">) => Promise<void>;
 }) {
@@ -84,6 +87,7 @@ export function AdminAccountEditDialog({
   );
   const [validationError, setValidationError] = useState<string | null>(null);
   const [scopeEdited, setScopeEdited] = useState(false);
+  const [confirmedAdminRemoval, setConfirmedAdminRemoval] = useState(false);
   const roles = [primaryRole, ...additionalRoles];
   const needsFaculty = roles.some((role) =>
     ["adviser", "department_head", "department_staff", "dean"].includes(role),
@@ -96,6 +100,10 @@ export function AdminAccountEditDialog({
   const showOrganization = needsFaculty || isAdminAccount;
   const showDepartmentSelector =
     needsDepartment || roles.includes("adviser") || isAdminAccount;
+  const removingOwnAdminRole =
+    isCurrentAccount &&
+    getAccountRoles(account).includes("admin") &&
+    !roles.includes("admin");
   const visibleDepartments = departments.filter(
     (department) => !facultyId || department.faculty_id === facultyId,
   );
@@ -138,6 +146,12 @@ export function AdminAccountEditDialog({
     ) {
       setValidationError(
         "This role has multiple assignments. Its scope cannot be changed here.",
+      );
+      return;
+    }
+    if (removingOwnAdminRole && !confirmedAdminRemoval) {
+      setValidationError(
+        "Confirm that you understand you will lose System Admin access.",
       );
       return;
     }
@@ -240,6 +254,7 @@ export function AdminAccountEditDialog({
             </FormField>
             <FormField label="Account status" htmlFor="edit-account-status">
               <Select
+                disabled={isCurrentAccount}
                 value={status}
                 onValueChange={(value) => {
                   const nextStatus = profileStatuses.find(
@@ -261,6 +276,11 @@ export function AdminAccountEditDialog({
               </Select>
             </FormField>
           </div>
+          {isCurrentAccount && (
+            <p className="-mt-3 text-xs text-muted-foreground">
+              You can change your own roles, but not your own account status.
+            </p>
+          )}
           <fieldset className="grid gap-2">
             <legend className="text-[13px] font-semibold text-muted-foreground">
               Additional roles
@@ -350,6 +370,34 @@ export function AdminAccountEditDialog({
               )}
             </div>
           )}
+          {removingOwnAdminRole && (
+            <div
+              role="alert"
+              className="grid gap-3 rounded-md border border-destructive/30 bg-card px-4 py-3 text-sm"
+            >
+              <p>
+                <span className="font-semibold text-destructive">
+                  You are removing your own System Admin role.
+                </span>{" "}
+                After saving, you will lose access to System Admin pages,
+                including account management. Another System Admin will have to
+                restore it.
+              </p>
+              <label
+                htmlFor="edit-account-confirm-admin-removal"
+                className="flex items-center gap-2"
+              >
+                <Checkbox
+                  id="edit-account-confirm-admin-removal"
+                  checked={confirmedAdminRemoval}
+                  onCheckedChange={(checked) =>
+                    setConfirmedAdminRemoval(checked === true)
+                  }
+                />
+                I understand I will lose System Admin access.
+              </label>
+            </div>
+          )}
           <DialogFooter>
             <Button
               type="button"
@@ -359,8 +407,17 @@ export function AdminAccountEditDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting}>
-              {submitting ? "Saving changes…" : "Save changes"}
+            <Button
+              type="submit"
+              disabled={
+                submitting || (removingOwnAdminRole && !confirmedAdminRemoval)
+              }
+            >
+              {submitting
+                ? "Saving changes…"
+                : removingOwnAdminRole
+                  ? "Remove my admin access and save"
+                  : "Save changes"}
             </Button>
           </DialogFooter>
         </form>

@@ -153,7 +153,7 @@ function getInvitationStatusLabel(
 }
 
 export default function AdminAccountsPage() {
-  const { user } = useAuth();
+  const { user, retryHydration } = useAuth();
   const [search, setSearch] = useState("");
   const [role, setRole] = useState<AccountRole | typeof ALL_ACCOUNTS_FILTER>(
     ALL_ACCOUNTS_FILTER,
@@ -239,6 +239,14 @@ export default function AdminAccountsPage() {
     }
   }
 
+  function isCurrentUserAccount(account: Account): boolean {
+    return (
+      account.profile.id === user?.id ||
+      account.profile.email.trim().toLowerCase() ===
+        user?.email?.trim().toLowerCase()
+    );
+  }
+
   async function updateAccount(
     account: Account,
     request: ApiSchema<"AdminProfileUpdate">,
@@ -257,6 +265,9 @@ export default function AdminAccountsPage() {
       setEditingAccount((current) =>
         current?.profile.id === account.profile.id ? null : current,
       );
+      // Your own roles changed: reload them. If System Admin was removed, the
+      // admin route guard then sends you to your remaining role's home page.
+      if (isCurrentUserAccount(account)) await retryHydration?.();
     } catch (requestError: unknown) {
       setAccountActionError(
         requestError instanceof Error
@@ -485,10 +496,6 @@ export default function AdminAccountsPage() {
                     profile.status,
                     invitationStatus,
                   );
-                  const isCurrentAccount =
-                    profile.id === user?.id ||
-                    profile.email.trim().toLowerCase() ===
-                      user?.email?.trim().toLowerCase();
                   const organization = getOrganization(
                     account,
                     departmentsById,
@@ -590,10 +597,7 @@ export default function AdminAccountsPage() {
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem
-                                disabled={
-                                  isCurrentAccount ||
-                                  accountActionId === profile.id
-                                }
+                                disabled={accountActionId === profile.id}
                                 onSelect={() => {
                                   setAccountActionError(null);
                                   setEditingAccount(account);
@@ -686,6 +690,7 @@ export default function AdminAccountsPage() {
           departments={departments}
           submitting={accountActionId === editingAccount.profile.id}
           submissionError={accountActionError}
+          isCurrentAccount={isCurrentUserAccount(editingAccount)}
           onOpenChange={(open) => {
             if (!open && accountActionId !== editingAccount.profile.id) {
               setEditingAccount(null);
