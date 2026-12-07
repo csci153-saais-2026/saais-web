@@ -63,19 +63,27 @@ export function AdminAccountEditDialog({
     account.role_assignments?.find(
       (assignment) => assignment.role === account.profile.role,
     ) ?? account.role_assignments?.[0];
+  // A System Admin grant has no organization, so fall back to the account's own
+  // organization and then to any other role that has one.
+  const scopedAssignment = account.role_assignments?.find(
+    (assignment) => assignment.faculty_id || assignment.department_id,
+  );
   const [facultyId, setFacultyId] = useState(
     initialAssignment?.faculty_id ??
       account.student_organization?.faculty_id ??
       account.profile.faculty_id ??
+      scopedAssignment?.faculty_id ??
       "",
   );
   const [departmentId, setDepartmentId] = useState(
     initialAssignment?.department_id ??
       account.student_organization?.department_id ??
       account.profile.department_id ??
+      scopedAssignment?.department_id ??
       "",
   );
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [scopeEdited, setScopeEdited] = useState(false);
   const roles = [primaryRole, ...additionalRoles];
   const needsFaculty = roles.some((role) =>
     ["adviser", "department_head", "department_staff", "dean"].includes(role),
@@ -83,7 +91,11 @@ export function AdminAccountEditDialog({
   const needsDepartment = roles.some((role) =>
     ["department_head", "department_staff"].includes(role),
   );
-  const showDepartmentSelector = needsDepartment || roles.includes("adviser");
+  // A System Admin account may optionally record its own faculty and department.
+  const isAdminAccount = primaryRole === "admin";
+  const showOrganization = needsFaculty || isAdminAccount;
+  const showDepartmentSelector =
+    needsDepartment || roles.includes("adviser") || isAdminAccount;
   const visibleDepartments = departments.filter(
     (department) => !facultyId || department.faculty_id === facultyId,
   );
@@ -117,32 +129,53 @@ export function AdminAccountEditDialog({
       setValidationError("Choose a department in the selected faculty.");
       return;
     }
+    if (
+      scopeEdited &&
+      primaryRole !== "admin" &&
+      (account.role_assignments ?? []).filter(
+        (assignment) => assignment.role === primaryRole,
+      ).length > 1
+    ) {
+      setValidationError(
+        "This role has multiple assignments. Its scope cannot be changed here.",
+      );
+      return;
+    }
 
     setValidationError(null);
-    const assignmentsByRole = new Map(
-      account.role_assignments?.map((assignment) => [
-        assignment.role,
-        assignment,
-      ]) ?? [],
-    );
     const request: ApiSchema<"AdminProfileUpdate"> = {
       full_name: name,
       role: primaryRole,
-      role_assignments: roles.map((role) => {
-        const existingAssignment = assignmentsByRole.get(role);
-        const isEditedScope = role === primaryRole;
-        return {
-          role,
-          faculty_id:
-            isEditedScope || !existingAssignment
-              ? facultyId || null
-              : existingAssignment.faculty_id,
-          department_id:
-            isEditedScope || !existingAssignment
-              ? departmentId || null
-              : existingAssignment.department_id,
-        };
-      }),
+      role_assignments: roles.flatMap<ApiSchema<"RoleAssignmentInput">>(
+        (role) => {
+          // System Admin access is institution-wide: its grant has no organization.
+          if (role === "admin") {
+            return [{ role, faculty_id: null, department_id: null }];
+          }
+          const existing = (account.role_assignments ?? []).filter(
+            (assignment) => assignment.role === role,
+          );
+          const selectedScope = {
+            role,
+            faculty_id: facultyId || null,
+            department_id: role === "dean" ? null : departmentId || null,
+          };
+          if (existing.length === 0) return [selectedScope];
+          return existing.map((assignment, index) =>
+            scopeEdited && index === 0 && role === primaryRole
+              ? selectedScope
+              : {
+                  role,
+                  faculty_id: assignment.faculty_id ?? null,
+                  department_id: assignment.department_id ?? null,
+                },
+          );
+        },
+      ),
+      // The account's own organization; only an admin account stores it separately.
+      ...(isAdminAccount
+        ? { faculty_id: facultyId || null, department_id: departmentId || null }
+        : {}),
       status,
     };
     void onSubmit(request);
@@ -260,12 +293,19 @@ export function AdminAccountEditDialog({
                 })}
             </div>
           </fieldset>
-          {needsFaculty && (
+          {showOrganization && (
             <div className="grid gap-4 sm:grid-cols-2">
+              {isAdminAccount && !needsFaculty && (
+                <p className="text-xs text-muted-foreground sm:col-span-2">
+                  Optional. System Admin access stays institution-wide; the
+                  faculty and department only describe this account.
+                </p>
+              )}
               <FormField label="Faculty" htmlFor="edit-account-faculty">
                 <Select
                   value={facultyId}
                   onValueChange={(value) => {
+                    setScopeEdited(true);
                     setFacultyId(value);
                     setDepartmentId("");
                   }}
@@ -284,7 +324,13 @@ export function AdminAccountEditDialog({
               </FormField>
               {showDepartmentSelector && (
                 <FormField label="Department" htmlFor="edit-account-department">
-                  <Select value={departmentId} onValueChange={setDepartmentId}>
+                  <Select
+                    value={departmentId}
+                    onValueChange={(value) => {
+                      setScopeEdited(true);
+                      setDepartmentId(value);
+                    }}
+                  >
                     <SelectTrigger
                       id="edit-account-department"
                       className="w-full"
