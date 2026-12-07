@@ -153,6 +153,8 @@ export interface StudentGradesViewProps {
   ) => Promise<void> | void;
   readonly isSubmittingFlag?: boolean;
   readonly flagSubmitError?: string | null;
+  /** Called when the flag dialog closes, so a failed submission is not shown again on reopen. */
+  readonly onFlagDialogClose?: () => void;
   readonly onPrintReport?: (eventType: ReportAuditEventType) => void;
 }
 
@@ -173,6 +175,7 @@ export function StudentGradesView({
   onCreateFlag,
   isSubmittingFlag = false,
   flagSubmitError = null,
+  onFlagDialogClose,
   onPrintReport,
 }: StudentGradesViewProps) {
   const [flagTarget, setFlagTarget] = React.useState<FlagGradeTarget | null>(
@@ -320,7 +323,12 @@ export function StudentGradesView({
   async function handleFlagSubmit(
     payload: ApiSchema<"GradeFlagCreateRequest">,
   ) {
-    await onCreateFlag?.(payload);
+    try {
+      await onCreateFlag?.(payload);
+    } catch {
+      // The dialog shows the failure through `flagSubmitError` and stays open.
+      return;
+    }
     notify.success("Grade flag submitted.");
     setFlagTarget(null);
   }
@@ -401,7 +409,10 @@ export function StudentGradesView({
       <FlagGradeDialog
         open={flagTarget !== null}
         onOpenChange={(nextOpen) => {
-          if (!nextOpen) setFlagTarget(null);
+          if (!nextOpen) {
+            setFlagTarget(null);
+            onFlagDialogClose?.();
+          }
         }}
         target={flagTarget}
         onSubmit={handleFlagSubmit}
@@ -616,6 +627,7 @@ export function StudentGradesPage({ studentId }: { studentId: string }) {
           onCreateFlag={handleCreateFlag}
           isSubmittingFlag={createFlagMutation.isPending}
           flagSubmitError={flagSubmitError}
+          onFlagDialogClose={() => createFlagMutation.reset()}
           onPrintReport={() => {
             recordExportMutation.mutate(undefined);
           }}
