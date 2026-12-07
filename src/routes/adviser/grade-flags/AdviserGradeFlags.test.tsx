@@ -302,3 +302,68 @@ describe("grade flag identity", () => {
     );
   });
 });
+describe("grade flag dialog errors", () => {
+  async function openAndFail(action: "Reject" | "Fix grade") {
+    vi.mocked(getFlags).mockResolvedValue(data);
+    vi.mocked(resolveFlag).mockRejectedValue(
+      new Error("The flag could not be resolved."),
+    );
+    render(
+      <MemoryRouter>
+        <Flags />
+      </MemoryRouter>,
+    );
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: action }))[0]!,
+    );
+    if (action === "Fix grade") {
+      fireEvent.change(screen.getByLabelText("Corrected grade"), {
+        target: { value: "inc" },
+      });
+    }
+    fireEvent.change(
+      screen.getByLabelText(
+        action === "Fix grade" ? "Reason for change" : "Reply / reason",
+      ),
+      { target: { value: "Reviewed" } },
+    );
+    fireEvent.click(screen.getByLabelText("I reviewed the current grade"));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: action === "Fix grade" ? "Save correction" : "Reject flag",
+      }),
+    );
+    expect(
+      await within(screen.getByRole("dialog")).findByText(
+        "The flag could not be resolved.",
+      ),
+    ).toBeTruthy();
+  }
+
+  it.each(["Reject", "Fix grade"] as const)(
+    "clears a failed %s submission when the dialog is closed and reopened",
+    async (action) => {
+      await openAndFail(action);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+      fireEvent.click(
+        (await screen.findAllByRole("button", { name: action }))[0]!,
+      );
+      await screen.findByRole("dialog");
+      expect(screen.queryByText("The flag could not be resolved.")).toBeNull();
+    },
+  );
+
+  it("clears the error when the dialog is dismissed with Escape", async () => {
+    await openAndFail("Reject");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Reject" }))[0]!,
+    );
+    await screen.findByRole("dialog");
+    expect(screen.queryByText("The flag could not be resolved.")).toBeNull();
+  });
+});

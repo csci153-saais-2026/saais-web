@@ -352,4 +352,50 @@ describe("StudentGradesPage", () => {
       });
     });
   });
+
+  it("clears a failed flag submission when the dialog is closed and reopened", async () => {
+    vi.spyOn(apiClient, "GET").mockImplementation(
+      (path: string) =>
+        Promise.resolve({
+          data:
+            path === "/functions/v1/students/{student_id}/grades"
+              ? mockTerms
+              : [],
+          response: new Response(),
+        }) as never,
+    );
+    vi.spyOn(apiClient, "POST").mockRejectedValue(
+      new Error("The grade flag could not be submitted."),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <StudentGradesPage studentId="stu-1" />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Flag Grade" }))[0],
+    );
+    fireEvent.change(screen.getByLabelText("Details"), {
+      target: { value: "Final grade should be 1.50." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Submit flag" }));
+    expect(
+      await screen.findByText("The grade flag could not be submitted."),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getAllByRole("button", { name: "Flag Grade" })[0]);
+    await screen.findByRole("dialog");
+    expect(
+      screen.queryByText("The grade flag could not be submitted."),
+    ).toBeNull();
+  });
 });

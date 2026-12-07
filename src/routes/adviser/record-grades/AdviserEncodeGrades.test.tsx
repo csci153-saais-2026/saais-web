@@ -17,6 +17,7 @@ import {
   saveTermGrades,
 } from "./encode.api";
 import { completeInc, getGrades } from "../advisees/checklist/record.api";
+import { REASON_MAX_LENGTH, REASON_MAX_MESSAGE } from "@/lib/validation/limits";
 
 const auth = vi.hoisted(() => ({
   user: { id: "adviser-one" },
@@ -636,5 +637,74 @@ describe("encoding workspace identity", () => {
     ).toBe(true);
     finishSave();
     expect(await screen.findByText("Grades saved.")).toBeTruthy();
+  });
+});
+
+describe("Resolve INC dialog errors", () => {
+  async function openResolveInc() {
+    fireEvent.click(screen.getByRole("button", { name: "Resolve INC" }));
+    return within(await screen.findByRole("dialog"));
+  }
+
+  async function renderWithIncAttempt() {
+    vi.mocked(getEncodingChoices).mockResolvedValue(choices);
+    vi.mocked(getGrades).mockResolvedValue(data);
+    vi.mocked(getTermOfferings).mockResolvedValue([]);
+    render(
+      <MemoryRouter>
+        <Encode />
+      </MemoryRouter>,
+    );
+    fireEvent.change(await screen.findByLabelText("Advisee"), {
+      target: { value: "student-one" },
+    });
+    fireEvent.change(screen.getByLabelText("Term"), {
+      target: { value: "term-one" },
+    });
+    expect((await screen.findAllByText(/CS 1/)).length).toBeGreaterThan(0);
+  }
+
+  async function closeAndReopen() {
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    return openResolveInc();
+  }
+
+  it("clears a failed submission when the dialog is closed and reopened", async () => {
+    vi.mocked(completeInc).mockRejectedValue(
+      new Error("The INC could not be completed."),
+    );
+    await renderWithIncAttempt();
+    const dialog = await openResolveInc();
+    fireEvent.change(dialog.getByLabelText("Completion grade"), {
+      target: { value: "2.25" },
+    });
+    fireEvent.change(dialog.getByLabelText("Reason"), {
+      target: { value: "Completed" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Resolve INC" }));
+    expect(
+      await dialog.findByText("The INC could not be completed."),
+    ).toBeTruthy();
+
+    await closeAndReopen();
+    expect(screen.queryByText("The INC could not be completed.")).toBeNull();
+  });
+
+  it("clears a field validation error when the dialog is closed and reopened", async () => {
+    await renderWithIncAttempt();
+    const dialog = await openResolveInc();
+    fireEvent.change(dialog.getByLabelText("Completion grade"), {
+      target: { value: "2.25" },
+    });
+    fireEvent.change(dialog.getByLabelText("Reason"), {
+      target: { value: "x".repeat(REASON_MAX_LENGTH + 1) },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Resolve INC" }));
+    expect(await dialog.findByText(REASON_MAX_MESSAGE)).toBeTruthy();
+    expect(completeInc).not.toHaveBeenCalled();
+
+    await closeAndReopen();
+    expect(screen.queryByText(REASON_MAX_MESSAGE)).toBeNull();
   });
 });
