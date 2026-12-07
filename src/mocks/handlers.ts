@@ -3174,6 +3174,37 @@ export const saaisMswHandlers = [
         "A course with this code already exists in the department.",
       );
     }
+    const initialSlot = body.initial_curriculum_slot;
+    const version =
+      initialSlot &&
+      db.curriculumVersions.find(
+        (item) => item.id === initialSlot.curriculum_version_id,
+      );
+    const program =
+      version && db.programs.find((item) => item.id === version.program_id);
+    if (
+      initialSlot &&
+      (!version ||
+        !program ||
+        !canAccessDepartment(auth.persona, program.department_id))
+    ) {
+      return errorJson(
+        403,
+        "FORBIDDEN",
+        "Cannot add a course to this curriculum.",
+      );
+    }
+    if (
+      initialSlot &&
+      initialSlot.slot_type &&
+      initialSlot.slot_type === "elective"
+    ) {
+      return errorJson(
+        400,
+        "INVALID_INPUT",
+        "A fixed course cannot fill an elective slot.",
+      );
+    }
     const created: ApiSchema<"Course"> = {
       id: nextSyntheticUuid(),
       department_id: body.department_id,
@@ -3186,6 +3217,33 @@ export const saaisMswHandlers = [
       repeatable_type: body.repeatable_type ?? "none",
     };
     db.courses.push(created);
+    if (initialSlot && version) {
+      let term = db.curriculumTerms.find(
+        (item) =>
+          item.curriculum_version_id === version.id &&
+          item.year_level === initialSlot.year_level &&
+          item.term_sequence === initialSlot.term_sequence,
+      );
+      if (!term) {
+        term = {
+          id: nextSyntheticUuid(),
+          curriculum_version_id: version.id,
+          year_level: initialSlot.year_level,
+          term_sequence: initialSlot.term_sequence,
+        };
+        db.curriculumTerms.push(term);
+      }
+      db.curriculumTermCourses.push({
+        id: nextSyntheticUuid(),
+        curriculum_term_id: term.id,
+        course_id: created.id,
+        is_elective_slot: false,
+        slot_label: null,
+        nominal_units: created.units,
+        slot_type: initialSlot.slot_type ?? "required",
+      });
+      recomputeVersionTotal(version.id);
+    }
     return HttpResponse.json(created, { status: 201 });
   }),
 

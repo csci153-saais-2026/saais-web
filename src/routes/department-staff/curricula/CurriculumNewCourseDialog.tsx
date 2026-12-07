@@ -21,18 +21,11 @@ import {
 } from "@/components/ui/dialog";
 import { ApiClientError } from "@/lib/api";
 import { useCreateCatalogCourse } from "@/hooks/use-create-catalog-course";
-import type { CatalogCourse } from "../course-catalog/course-catalog.api";
-import {
-  useCreateCurriculumSlot,
-  useCreateCurriculumTerm,
-  useCurriculum,
-} from "@/hooks/use-curricula";
+import { useCurriculum } from "@/hooks/use-curricula";
 import { useCourseCatalogReferences } from "@/hooks/use-course-catalog";
 import { useStaffScope } from "@/routes/department-staff/shared/use-staff-scope";
 import { z } from "zod";
 import type { CurriculumVersion } from "./curricula.api";
-import { curriculumTermSchema } from "./curriculum-term.schema";
-import { curriculumSlotSchema } from "./curriculum-slot.schema";
 import { courseSchema } from "../course-catalog/course.schema";
 
 const terms = [1, 2, 3, 4, 5].flatMap((year) =>
@@ -68,13 +61,8 @@ export function CurriculumNewCourseDialog({
   onCreated: (versionId: string) => void;
 }) {
   const [saveError, setSaveError] = useState("");
-  const [createdCourse, setCreatedCourse] = useState<CatalogCourse | null>(
-    null,
-  );
   const submitting = useRef(false);
   const catalogCourse = useCreateCatalogCourse();
-  const createTerm = useCreateCurriculumTerm();
-  const createSlot = useCreateCurriculumSlot();
   const scope = useStaffScope();
   const departments = useCourseCatalogReferences();
   const authorizedDepartmentId =
@@ -98,11 +86,7 @@ export function CurriculumNewCourseDialog({
   });
   const versionId = selectedVersion.id;
   const detail = useCurriculum(versionId);
-  const pending =
-    isSubmitting ||
-    catalogCourse.isPending ||
-    createTerm.isPending ||
-    createSlot.isPending;
+  const pending = isSubmitting || catalogCourse.isPending;
 
   async function submit(values: Values) {
     if (submitting.current) return;
@@ -127,34 +111,14 @@ export function CurriculumNewCourseDialog({
           "You can create courses only in your assigned department.",
         );
       }
-      const catalogEntry =
-        createdCourse ?? (await catalogCourse.mutateAsync(parsed));
-      if (!createdCourse) setCreatedCourse(catalogEntry);
-      const term = detail.data?.terms.find(
-        (item) =>
-          item.year_level === position.year &&
-          item.term_sequence === position.term,
-      );
-      const targetTerm =
-        term ??
-        (
-          await createTerm.mutateAsync({
-            versionId,
-            values: curriculumTermSchema.parse({
-              year_level: position.year,
-              term_sequence: position.term,
-            }),
-          })
-        ).term;
-      const slotType = parsed.type === "elective" ? "elective" : "required";
-      await createSlot.mutateAsync({
-        term: targetTerm,
-        values: curriculumSlotSchema.parse({
-          slot_type: slotType,
-          course_id: catalogEntry.id,
-          slot_label: "",
-          nominal_units: parsed.units,
-        }),
+      await catalogCourse.mutateAsync({
+        ...parsed,
+        initial_curriculum_slot: {
+          curriculum_version_id: versionId,
+          year_level: position.year,
+          term_sequence: position.term,
+          slot_type: "required",
+        },
       });
       onCreated(versionId);
     } catch (error) {
@@ -281,30 +245,6 @@ export function CurriculumNewCourseDialog({
                           {term.label}
                         </SelectItem>
                       ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-            </FormField>
-            <FormField label="Course type" htmlFor="new-curriculum-course-type">
-              <Controller
-                name="type"
-                control={control}
-                render={({ field }) => (
-                  <Select
-                    value={field.value}
-                    onValueChange={field.onChange}
-                    disabled={pending}
-                  >
-                    <SelectTrigger
-                      id="new-curriculum-course-type"
-                      className="w-full"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="non_elective">Non-Elective</SelectItem>
-                      <SelectItem value="elective">Elective</SelectItem>
                     </SelectContent>
                   </Select>
                 )}
