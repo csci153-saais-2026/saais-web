@@ -190,6 +190,23 @@ describe("Manage curriculum requirements", () => {
     ).toBe(3.5);
   });
 
+  it("converts a fixed course into an elective slot with a label and no course", async () => {
+    mount();
+    await chooseOption("Type", "Elective slot");
+    fireEvent.change(screen.getByLabelText("Slot label"), {
+      target: { value: "Major Elective 1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await vi.waitFor(() => expect(updateCurriculumSlot).toHaveBeenCalledOnce());
+    expect(updateCurriculumSlot).toHaveBeenCalledWith("slot", {
+      course_id: null,
+      is_elective_slot: true,
+      slot_type: "elective",
+      slot_label: "Major Elective 1",
+      nominal_units: 3,
+    });
+  });
+
   it("converts a flexible elective into a GE requirement while retaining its course", async () => {
     const flexible: CurriculumSlot = {
       id: "slot",
