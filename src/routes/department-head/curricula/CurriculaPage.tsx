@@ -125,13 +125,11 @@ export default function CurriculaPage() {
   const currentVersion =
     versions.find((v) => v.id === selectedVersionId) ?? versions[0] ?? null;
   const departments = (query.data ?? CURRICULA_SKELETON_SAMPLE).departments;
+  // A curriculum may require active courses owned by any department (Math,
+  // NSTP); each course keeps its owning department.
   const activeCourses = (
     query.data ?? CURRICULA_SKELETON_SAMPLE
-  ).courses.filter(
-    (course) =>
-      course.departmentId === currentVersion?.departmentId &&
-      course.status === "active",
-  );
+  ).courses.filter((course) => course.status === "active");
 
   // Courses can only be copied within the chosen program's department.
   const cloneDepartmentId = programs.find(
@@ -467,7 +465,7 @@ export default function CurriculaPage() {
         return;
       }
       if (!electiveSlot && !course) {
-        setFormError("Choose an active course from this department.");
+        setFormError("Choose an active course from the catalog.");
         return;
       }
       if (sUnits.trim() === "" || !Number.isFinite(unitsNum) || unitsNum < 0) {
