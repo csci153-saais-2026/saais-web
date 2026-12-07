@@ -27,12 +27,10 @@ describe("updateCurriculumVersion", () => {
 });
 
 it("creates a course and curriculum slot with one atomic request", async () => {
-  const post = vi
-    .spyOn(apiClient, "POST")
-    .mockResolvedValue({
-      data: { id: "course" },
-      response: new Response(),
-    } as never);
+  const post = vi.spyOn(apiClient, "POST").mockResolvedValue({
+    data: { id: "course" },
+    response: new Response(),
+  } as never);
   await createCatalogCourse({
     departmentId: "department",
     code: "NEW 1",
