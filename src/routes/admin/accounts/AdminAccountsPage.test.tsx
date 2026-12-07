@@ -923,6 +923,111 @@ describe("AdminAccountsPage", () => {
     });
   });
 
+  describe("action errors", () => {
+    const pendingInvite = {
+      ...account,
+      profile: {
+        ...account.profile,
+        id: "profile-pending",
+        full_name: "Pat Pending",
+        email: "pat.pending@vsu.edu.ph",
+        status: "invited" as const,
+        invitation_status: "pending" as const,
+      },
+    };
+    const declinedInvite = {
+      ...pendingInvite,
+      profile: {
+        ...pendingInvite.profile,
+        id: "profile-declined",
+        full_name: "Dee Declined",
+        email: "dee.declined@vsu.edu.ph",
+        invitation_status: "declined" as const,
+      },
+    };
+
+    function listAccounts(accounts: unknown[]) {
+      getMock.mockImplementation((path: string) =>
+        Promise.resolve({
+          data:
+            path === "/functions/v1/accounts"
+              ? accounts
+              : path === "/rest/v1/faculty"
+                ? faculties
+                : path === "/rest/v1/department"
+                  ? departments
+                  : [],
+          response: new Response(),
+        }),
+      );
+    }
+
+    it("shows a failed edit only inside the dialog and clears it when the dialog closes", async () => {
+      patchMock.mockRejectedValue(new Error("The account could not be saved."));
+      renderPage();
+      await screen.findByText("Alex Adviser");
+      clickAccountAction("Alex Adviser", "Edit");
+      await screen.findByRole("dialog");
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+      expect(
+        await screen.findAllByText("The account could not be saved."),
+      ).toHaveLength(1);
+      expect(
+        screen
+          .getByRole("dialog")
+          .textContent?.includes("The account could not be saved."),
+      ).toBe(true);
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(screen.queryByText("The account could not be saved.")).toBeNull();
+
+      clickAccountAction("Alex Adviser", "Edit");
+      await screen.findByRole("dialog");
+      expect(screen.queryByText("The account could not be saved.")).toBeNull();
+    });
+
+    it("shows a failed revoke only inside its dialog and clears it when the dialog closes", async () => {
+      listAccounts([pendingInvite]);
+      postMock.mockRejectedValue(new Error("The invitation is already used."));
+      renderPage();
+      await screen.findByText("Pat Pending");
+      clickAccountAction("Pat Pending", "Revoke");
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Revoke invitation" }),
+      );
+
+      expect(
+        await screen.findAllByText("The invitation is already used."),
+      ).toHaveLength(1);
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(screen.queryByText("The invitation is already used.")).toBeNull();
+
+      clickAccountAction("Pat Pending", "Revoke");
+      await screen.findByRole("dialog");
+      expect(screen.queryByText("The invitation is already used.")).toBeNull();
+    });
+
+    it("keeps a failed resend visible on the page, since resend has no dialog", async () => {
+      listAccounts([declinedInvite]);
+      postMock.mockRejectedValue(
+        new Error("The invitation could not be sent."),
+      );
+      renderPage();
+      await screen.findByText("Dee Declined");
+      clickAccountAction("Dee Declined", "Resend");
+
+      const alert = await screen.findByText(
+        "The invitation could not be sent.",
+      );
+      expect(alert.closest('[role="alert"]')).toBeTruthy();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+
   it("allows resending declined, expired, and revoked invitations while keeping revoke pending-only", async () => {
     const declinedStudent = {
       ...account,
