@@ -1,4 +1,5 @@
 import { PageSkeleton } from "@/components/features/loading-skeletons";
+import { SectionErrorBoundary } from "@/components/features/section-error-boundary";
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { NotFoundPage } from "@/routes/NotFoundPage";
@@ -18,7 +19,14 @@ export default function DeanPortal() {
     <Suspense fallback={<PageSkeleton label="Loading…" />}>
       <Routes>
         <Route index element={<Navigate to="reports" replace />} />
-        <Route path="reports" element={<DeanReportsPage />} />
+        <Route
+          path="reports"
+          element={
+            <SectionErrorBoundary label="faculty reports page">
+              <DeanReportsPage />
+            </SectionErrorBoundary>
+          }
+        />
         <Route path="students" element={<DeanStudentsPage />} />
         <Route
           path="students/*"
