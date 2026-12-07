@@ -145,7 +145,10 @@ jobs:
         with:
           version: 2.111.0
       - name: Start local Supabase Auth and Data API with synthetic seed
-        run: supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >/dev/null
+        run: |
+          # The runner can already have a listener on Supabase's default database port.
+          printf '\n[db]\nport = 55322\n' >> supabase/config.toml
+          supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >/dev/null
       - name: Verify signed-in attempt-result projection through PostgREST
         run: node --test supabase/tools/test-attempt-result-gateway.mjs
       - name: Verify Auth signup hook and synthetic seed
