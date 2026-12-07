@@ -10,10 +10,11 @@ import {
 } from "@testing-library/react";
 import AdminAccountsPage from "./AdminAccountsPage";
 
-const { getMock, postMock, patchMock } = vi.hoisted(() => ({
+const { getMock, postMock, patchMock, retryHydrationMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
   patchMock: vi.fn(),
+  retryHydrationMock: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -22,7 +23,10 @@ vi.mock("@/lib/api", () => ({
 }));
 
 vi.mock("@/hooks/use-auth", () => ({
-  useAuth: () => ({ user: { email: "admin@vsu.edu.ph" } }),
+  useAuth: () => ({
+    user: { email: "admin@vsu.edu.ph" },
+    retryHydration: retryHydrationMock,
+  }),
 }));
 
 const account = {
@@ -119,6 +123,7 @@ describe("AdminAccountsPage", () => {
     getMock.mockReset();
     postMock.mockReset();
     patchMock.mockReset();
+    retryHydrationMock.mockReset();
     postMock.mockImplementation((path: string) =>
       Promise.resolve({
         data: path.endsWith("resend-invite")
@@ -750,6 +755,109 @@ describe("AdminAccountsPage", () => {
       fireEvent.click(await screen.findByRole("option", { name: option }));
     }
 
+    it("lets an admin edit their own roles but not their own status", async () => {
+      listAccounts([adminAccount("admin@vsu.edu.ph")]);
+      renderPage();
+      await screen.findByText("Ada Admin");
+      clickAccountAction("Ada Admin", "Edit");
+
+      expect(await screen.findByRole("dialog")).toBeTruthy();
+      expect(
+        screen
+          .getByRole("combobox", { name: "Account status" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+      fireEvent.click(screen.getByRole("checkbox", { name: "Adviser" }));
+      await chooseOption("Faculty", "Faculty of Computing");
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => expect(patchMock).toHaveBeenCalledOnce());
+      expect(patchMock.mock.calls[0][1].body.role_assignments).toEqual([
+        { role: "admin", faculty_id: null, department_id: null },
+        { role: "adviser", faculty_id: "faculty-1", department_id: null },
+      ]);
+      await waitFor(() => expect(retryHydrationMock).toHaveBeenCalledOnce());
+    });
+
+    it("warns and requires confirmation before an admin removes their own System Admin role", async () => {
+      listAccounts([adminAccount("admin@vsu.edu.ph")]);
+      renderPage();
+      await screen.findByText("Ada Admin");
+      clickAccountAction("Ada Admin", "Edit");
+      await screen.findByRole("dialog");
+
+      await chooseOption("Primary role", "Adviser");
+      await chooseOption("Faculty", "Faculty of Computing");
+      await chooseOption("Department", "Computer Science");
+
+      expect(
+        screen.getByText("You are removing your own System Admin role."),
+      ).toBeTruthy();
+      const save = screen.getByRole("button", {
+        name: "Remove my admin access and save",
+      });
+      expect(save.hasAttribute("disabled")).toBe(true);
+      fireEvent.click(
+        screen.getByRole("checkbox", {
+          name: "I understand I will lose System Admin access.",
+        }),
+      );
+      expect(save.hasAttribute("disabled")).toBe(false);
+      fireEvent.click(save);
+
+      await waitFor(() => expect(patchMock).toHaveBeenCalledOnce());
+      expect(patchMock).toHaveBeenCalledWith(
+        "/functions/v1/accounts/{profile_id}",
+        expect.objectContaining({
+          body: expect.objectContaining({
+            role: "adviser",
+            role_assignments: [
+              {
+                role: "adviser",
+                faculty_id: "faculty-1",
+                department_id: "department-1",
+              },
+            ],
+          }),
+        }),
+      );
+      // Reloading the signed-in user's roles moves them out of the admin area.
+      await waitFor(() => expect(retryHydrationMock).toHaveBeenCalledOnce());
+    });
+
+    it("shows the server's error when the last active admin tries to remove their admin role", async () => {
+      listAccounts([adminAccount("admin@vsu.edu.ph")]);
+      patchMock.mockRejectedValue(
+        new Error(
+          "At least one active System Admin must remain. Assign the role to another account first.",
+        ),
+      );
+      renderPage();
+      await screen.findByText("Ada Admin");
+      clickAccountAction("Ada Admin", "Edit");
+      await screen.findByRole("dialog");
+      await chooseOption("Primary role", "Adviser");
+      await chooseOption("Faculty", "Faculty of Computing");
+      fireEvent.click(
+        screen.getByRole("checkbox", {
+          name: "I understand I will lose System Admin access.",
+        }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove my admin access and save" }),
+      );
+
+      expect(
+        (
+          await screen.findAllByText(
+            /At least one active System Admin must remain/,
+          )
+        ).length,
+      ).toBeGreaterThan(0);
+      expect(screen.getByRole("dialog")).toBeTruthy();
+      expect(retryHydrationMock).not.toHaveBeenCalled();
+    });
+
     it("keeps System Admin institution-wide when adding department roles to an admin account", async () => {
       listAccounts([adminAccount("ada@vsu.edu.ph")]);
       renderPage();
@@ -786,6 +894,7 @@ describe("AdminAccountsPage", () => {
         department_id: "department-1",
         status: "active",
       });
+      expect(retryHydrationMock).not.toHaveBeenCalled();
     });
 
     it("lets an admin account without department roles leave its organization empty", async () => {

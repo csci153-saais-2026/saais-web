@@ -2139,6 +2139,17 @@ export const saaisMswHandlers = [
           "An existing account cannot be converted to a student account.",
         );
       }
+      if (
+        profileId === auth.persona.profileId &&
+        body.status !== undefined &&
+        body.status !== profile.status
+      ) {
+        return errorJson(
+          403,
+          "FORBIDDEN",
+          "You cannot change your own account status.",
+        );
+      }
       const existingRoleAssignments = db.roleAssignments.filter(
         (assignment) => assignment.profile_id === profileId,
       );
@@ -2156,6 +2167,35 @@ export const saaisMswHandlers = [
           created_at: "2026-11-10T09:00:00Z",
         };
       });
+      const isActiveAdmin = (
+        status: string,
+        assignments: readonly { role: string }[],
+      ) =>
+        status === "active" &&
+        assignments.some((assignment) => assignment.role === "admin");
+      if (
+        isActiveAdmin(profile.status, existingRoleAssignments) &&
+        !isActiveAdmin(
+          body.status ?? profile.status,
+          replacementAssignments ?? existingRoleAssignments,
+        ) &&
+        !db.profiles.some(
+          (other) =>
+            other.id !== profileId &&
+            isActiveAdmin(
+              other.status,
+              db.roleAssignments.filter(
+                (assignment) => assignment.profile_id === other.id,
+              ),
+            ),
+        )
+      ) {
+        return errorJson(
+          409,
+          "CONFLICT",
+          "At least one active System Admin must remain. Assign the role to another account first.",
+        );
+      }
       const updated: ApiSchema<"Profile"> = {
         ...profile,
         ...(body.full_name !== undefined ? { full_name: body.full_name } : {}),

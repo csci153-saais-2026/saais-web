@@ -269,3 +269,42 @@ for (const outcome of ["commit", "rollback"]) {
 console.log(
   "Photo cleanup waits for the save and only abandons a rolled-back token.",
 );
+
+await run(psql, [
+  ...args,
+  "-c",
+  `
+  delete from saais_private.request_budget;
+  insert into public.role_assignment(profile_id, role)
+  values ('00000002-0000-4000-8000-000000000000','admin')
+  on conflict do nothing;
+`,
+]);
+const demote = (person, primary) => `begin;
+  select test.login(${person});
+  select public.matt_operation('updateProfile', jsonb_build_object('profile_id', auth.uid()),
+    jsonb_build_object('role','${primary}', 'role_assignments', jsonb_build_array(
+      jsonb_build_object('role','${primary}',
+        'faculty_id',(select value->>'id' from test.records where name='faculty'),
+        'department_id',(select value->>'id' from test.records where name='department')))));
+  select pg_sleep(0.2); commit;`;
+const removals = await Promise.allSettled([
+  run(psql, [...args, "-c", demote(1, "adviser")]),
+  run(psql, [...args, "-c", demote(2, "department_head")]),
+]);
+assert.equal(
+  removals.filter((result) => result.status === "fulfilled").length,
+  1,
+);
+assert.match(
+  removals.find((result) => result.status === "rejected").reason.stderr,
+  /PT409/,
+);
+await run(psql, [
+  ...args,
+  "-c",
+  `select test.assert((select count(*) = 1 from public.role_assignment r join public.profile p on p.id=r.profile_id where r.role='admin' and p.status='active'), 'Exactly one administrator remains after concurrent demotions');`,
+]);
+console.log(
+  "Concurrent admin demotions: one committed, one rejected; an active admin remains.",
+);

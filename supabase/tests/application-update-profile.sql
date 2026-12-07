@@ -37,14 +37,12 @@ begin
   exception when sqlstate 'PT409' then null;
   end;
 
-  begin
-    perform public.matt_operation('updateProfile', jsonb_build_object('profile_id', admin), jsonb_build_object(
-      'role_assignments', jsonb_build_array(jsonb_build_object('role','admin'),
-        jsonb_build_object('role','dean','faculty_id',faculty))
-    ));
-    raise exception 'An administrator assigned an additional role to themself.';
-  exception when sqlstate 'PT403' then null;
-  end;
+  perform public.matt_operation('updateProfile', jsonb_build_object('profile_id', admin), jsonb_build_object(
+    'role_assignments', jsonb_build_array(jsonb_build_object('role','admin'),
+      jsonb_build_object('role','dean','faculty_id',faculty))
+  ));
+  perform test.assert(exists(select 1 from public.role_assignment where profile_id = admin and role = 'dean'),
+    'An administrator can assign an additional role to themself.');
   begin
     perform public.matt_operation('updateProfile', dean_params, jsonb_build_object(
       'role_assignments', jsonb_build_array(jsonb_build_object('role','dean','faculty_id',faculty),
