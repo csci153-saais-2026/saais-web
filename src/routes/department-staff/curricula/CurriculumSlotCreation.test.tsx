@@ -4,9 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StaffScopeContext } from "../shared/use-staff-scope";
 import { ApiClientError, normalizeApiError } from "@/lib/api";
 import { staffQueryKeys } from "../shared/staff-query-keys";
+import { curriculumSlotCoursesKey } from "@/hooks/use-curricula";
 import {
   createCurriculumSlot,
-  listCurriculumCourses,
+  listActiveCourses,
   type Course,
   type CurriculumSlot,
   type CurriculumTerm,
@@ -16,7 +17,7 @@ import { CurriculumSlotDialog } from "./CurriculumSlotDialog";
 
 vi.mock("./curricula.api", () => ({
   createCurriculumSlot: vi.fn(),
-  listCurriculumCourses: vi.fn(),
+  listActiveCourses: vi.fn(),
   createCurriculumTerm: vi.fn(),
   createCurriculumVersion: vi.fn(),
   deleteCurriculumTerm: vi.fn(),
@@ -80,11 +81,7 @@ const detailKey = staffQueryKeys.resource(
   "curriculum-overview",
   { versionId: "version" },
 );
-const coursesKey = staffQueryKeys.resource(
-  "staff",
-  "department",
-  "curriculum-course-options",
-);
+const coursesKey = curriculumSlotCoursesKey("staff", "department");
 
 function mount(courseChoices: Course[] = [course]) {
   const client = new QueryClient({
@@ -119,7 +116,7 @@ function conflict(message: string) {
 }
 
 beforeEach(() => {
-  vi.mocked(listCurriculumCourses).mockResolvedValue([course]);
+  vi.mocked(listActiveCourses).mockResolvedValue([course]);
   vi.mocked(createCurriculumSlot).mockImplementation(async (body) => ({
     ...body,
     id: "new-slot",
@@ -236,13 +233,34 @@ describe("Add curriculum requirement", () => {
     expect(createCurriculumSlot).not.toHaveBeenCalled();
   });
 
-  it("blocks a stale course reference from another department", async () => {
-    const foreignId = "22222222-2222-4222-8222-222222222222";
-    mount([{ ...course, id: foreignId, department_id: "foreign-department" }]);
+  it("adds an active course owned by another department", async () => {
+    const math: Course = {
+      ...course,
+      id: "22222222-2222-4222-8222-222222222222",
+      department_id: "mathematics-department",
+      code: "Math 11",
+      title: "Calculus",
+    };
+    const { onCreated } = mount([course, math]);
+    await chooseOption("Active course", "Math 11 — Calculus");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await vi.waitFor(() => expect(createCurriculumSlot).toHaveBeenCalledOnce());
+    expect(createCurriculumSlot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        course_id: math.id,
+        is_elective_slot: false,
+        slot_type: "required",
+      }),
+    );
+    expect(onCreated).toHaveBeenCalledWith("version");
+  });
+
+  it("blocks a course that is no longer active", async () => {
+    mount([{ ...course, status: "inactive" }]);
     await chooseOption("Active course", "CS 101 — Computing");
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await screen.findByText(
-      "Select an active course from your department catalog and retry.",
+      "Select an active course from the catalog and retry.",
     );
     expect(createCurriculumSlot).not.toHaveBeenCalled();
   });
