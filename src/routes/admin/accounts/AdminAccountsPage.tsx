@@ -167,6 +167,11 @@ export default function AdminAccountsPage() {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<Account | null>(null);
   const [accountActionId, setAccountActionId] = useState<string | null>(null);
+  // Each error belongs to the surface that started the action: the edit and
+  // revoke dialogs show their own, and only resend (which has no dialog) uses the
+  // page alert.
+  const [editError, setEditError] = useState<string | null>(null);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
   const [accountActionError, setAccountActionError] = useState<string | null>(
     null,
   );
@@ -252,7 +257,7 @@ export default function AdminAccountsPage() {
     request: ApiSchema<"AdminProfileUpdate">,
   ) {
     setAccountActionId(account.profile.id);
-    setAccountActionError(null);
+    setEditError(null);
 
     try {
       await accountMutations.update.mutateAsync({
@@ -269,7 +274,7 @@ export default function AdminAccountsPage() {
       // admin route guard then sends you to your remaining role's home page.
       if (isCurrentUserAccount(account)) await retryHydration?.();
     } catch (requestError: unknown) {
-      setAccountActionError(
+      setEditError(
         requestError instanceof Error
           ? requestError.message
           : "Account changes could not be saved.",
@@ -284,7 +289,9 @@ export default function AdminAccountsPage() {
     action: "resend" | "revoke",
   ) {
     setAccountActionId(account.profile.id);
-    setAccountActionError(null);
+    const setError =
+      action === "resend" ? setAccountActionError : setRevokeError;
+    setError(null);
 
     try {
       if (action === "resend") {
@@ -300,7 +307,7 @@ export default function AdminAccountsPage() {
         );
       }
     } catch (requestError: unknown) {
-      setAccountActionError(
+      setError(
         requestError instanceof Error
           ? requestError.message
           : `The invitation could not be ${action === "resend" ? "resent" : "revoked"}.`,
@@ -600,6 +607,7 @@ export default function AdminAccountsPage() {
                                 disabled={accountActionId === profile.id}
                                 onSelect={() => {
                                   setAccountActionError(null);
+                                  setEditError(null);
                                   setEditingAccount(account);
                                 }}
                               >
@@ -623,6 +631,7 @@ export default function AdminAccountsPage() {
                                 }
                                 onSelect={() => {
                                   setAccountActionError(null);
+                                  setRevokeError(null);
                                   setRevokeTarget(account);
                                 }}
                               >
@@ -689,11 +698,12 @@ export default function AdminAccountsPage() {
           faculties={faculties}
           departments={departments}
           submitting={accountActionId === editingAccount.profile.id}
-          submissionError={accountActionError}
+          submissionError={editError}
           isCurrentAccount={isCurrentUserAccount(editingAccount)}
           onOpenChange={(open) => {
             if (!open && accountActionId !== editingAccount.profile.id) {
               setEditingAccount(null);
+              setEditError(null);
             }
           }}
           onSubmit={(request) => updateAccount(editingAccount, request)}
@@ -705,6 +715,7 @@ export default function AdminAccountsPage() {
           onOpenChange={(open) => {
             if (!open && accountActionId !== revokeTarget.profile.id) {
               setRevokeTarget(null);
+              setRevokeError(null);
             }
           }}
         >
@@ -717,9 +728,9 @@ export default function AdminAccountsPage() {
                 invitation link.
               </DialogDescription>
             </DialogHeader>
-            {accountActionError && (
+            {revokeError && (
               <p role="alert" className="text-sm text-destructive">
-                {accountActionError}
+                {revokeError}
               </p>
             )}
             <DialogFooter>
@@ -727,7 +738,10 @@ export default function AdminAccountsPage() {
                 type="button"
                 variant="outline"
                 disabled={accountActionId === revokeTarget.profile.id}
-                onClick={() => setRevokeTarget(null)}
+                onClick={() => {
+                  setRevokeTarget(null);
+                  setRevokeError(null);
+                }}
               >
                 Cancel
               </Button>

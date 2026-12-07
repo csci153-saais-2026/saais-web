@@ -56,6 +56,13 @@ function PendingInc({
     grade?: string;
     reason?: string;
   }>({});
+  // Opening or closing the dialog clears its errors, so a reopened dialog never
+  // shows a message from an earlier attempt.
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    setError("");
+    setFieldErrors({});
+  }
   async function save(event: React.FormEvent) {
     event.preventDefault();
     setError("");
@@ -81,7 +88,7 @@ function PendingInc({
         parsed.data.completionGrade,
         parsed.data.reason,
       );
-      setOpen(false);
+      changeOpen(false);
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to complete INC.");
@@ -120,7 +127,7 @@ function PendingInc({
           )}
         </span>
       </p>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={changeOpen}>
         <DialogTrigger asChild>
           <Button size="sm" className="shrink-0">
             Resolve INC
@@ -188,7 +195,7 @@ function PendingInc({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setOpen(false)}
+                onClick={() => changeOpen(false)}
               >
                 Cancel
               </Button>

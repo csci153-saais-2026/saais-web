@@ -54,6 +54,12 @@ function Resolve({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [reviewedRevision, setReviewedRevision] = useState<number | null>(null);
+  // Opening or closing the dialog clears its error, so a reopened dialog never
+  // shows a message from an earlier attempt.
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    setError("");
+  }
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (refreshing || reviewedRevision !== attempt.revision) return;
@@ -93,7 +99,7 @@ function Resolve({
               : { corrected_grade: parsedGrade?.data }
           : {}),
       });
-      setOpen(false);
+      changeOpen(false);
       onSaved();
     } catch (e) {
       if (
@@ -113,7 +119,7 @@ function Resolve({
     }
   }
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
         <Button
           size="sm"
@@ -200,7 +206,7 @@ function Resolve({
               type="button"
               variant="ghost"
               disabled={busy}
-              onClick={() => setOpen(false)}
+              onClick={() => changeOpen(false)}
             >
               Cancel
             </Button>
