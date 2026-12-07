@@ -108,6 +108,7 @@ export default function CurriculaPage() {
 
   // Slot form state
   const [sCourseId, setSCourseId] = React.useState("");
+  const [sLabel, setSLabel] = React.useState("");
   const [sUnits, setSUnits] = React.useState("3");
   const [sType, setSType] =
     React.useState<CurriculumSlotType>("Required course");
@@ -118,9 +119,6 @@ export default function CurriculaPage() {
   const [ncUnits, setNcUnits] = React.useState("3");
   const [ncDepartmentId, setNcDepartmentId] = React.useState("");
   const [ncTerm, setNcTerm] = React.useState(TERM_OPTIONS[0]);
-  const [ncKind, setNcKind] = React.useState<"Non-Elective" | "Elective">(
-    "Non-Elective",
-  );
 
   const showToast = useNotify();
 
@@ -250,13 +248,13 @@ export default function CurriculaPage() {
     setNcUnits("3");
     setNcDepartmentId(currentVersion.departmentId);
     setNcTerm(TERM_OPTIONS[0]);
-    setNcKind("Non-Elective");
     setFormError(null);
     setDialog({ kind: "new-course" });
   };
 
   const openAddSlot = (termId: string) => {
     setSCourseId("");
+    setSLabel("");
     setSUnits("3");
     setSType("Required course");
     setFormError(null);
@@ -265,6 +263,7 @@ export default function CurriculaPage() {
 
   const openEditSlot = (termId: string, slot: CurriculumCourseSlot) => {
     setSCourseId(slot.courseId ?? "");
+    setSLabel(slot.slotLabel ?? "");
     setSUnits(String(slot.requiredUnits));
     setSType(slot.type);
     setFormError(null);
@@ -435,20 +434,14 @@ export default function CurriculaPage() {
       const match = /^Year (\d) \u00b7 (.+)$/.exec(ncTerm);
       const parsedYear = match ? Number(match[1]) : 1;
       const parsedSem = (match?.[2] ?? "Semester 1") as CurriculumSemester;
-      let termId = targetVersion.terms.find(
-        (t) => t.year === parsedYear && t.sem === parsedSem,
-      )?.id;
-      if (!termId)
-        termId = (
-          await actions.createTerm(targetVersion.id, parsedYear, parsedSem)
-        ).id;
       await actions.createCourse({
         departmentId: department.id,
         code,
         title,
         units: unitsNum,
-        elective: ncKind === "Elective",
-        termId,
+        versionId: targetVersion.id,
+        year: parsedYear,
+        termSequence: CURRICULUM_SEMESTERS.indexOf(parsedSem) + 1,
       });
       setSelectedVersionId(targetVersion.id);
       showToast(
@@ -460,8 +453,20 @@ export default function CurriculaPage() {
 
     if (active.kind === "add-slot" || active.kind === "edit-slot") {
       const unitsNum = Number(sUnits);
-      const course = activeCourses.find((item) => item.id === sCourseId);
-      if (!course) {
+      const electiveSlot = sType === "Elective slot";
+      const label = sLabel.trim();
+      const course = electiveSlot
+        ? undefined
+        : activeCourses.find((item) => item.id === sCourseId);
+      if (electiveSlot && !label) {
+        setFormError("Enter a label for the elective slot.");
+        return;
+      }
+      if (electiveSlot && label.length > 150) {
+        setFormError("Use at most 150 characters for the slot label.");
+        return;
+      }
+      if (!electiveSlot && !course) {
         setFormError("Choose an active course from this department.");
         return;
       }
@@ -469,10 +474,16 @@ export default function CurriculaPage() {
         setFormError("Required units must be zero or more.");
         return;
       }
+      const slot = {
+        courseId: course?.id ?? "",
+        label,
+        units: unitsNum,
+        type: sType,
+      };
       if (active.kind === "edit-slot")
-        await actions.updateSlot(active.slotId, course.id, unitsNum, sType);
-      else await actions.createSlot(active.termId, course.id, unitsNum, sType);
-      showToast(`${course.code} was saved.`);
+        await actions.updateSlot(active.slotId, slot);
+      else await actions.createSlot(active.termId, slot);
+      showToast(`${course?.code ?? label} was saved.`);
       closeDialog();
       return;
     }
@@ -1076,65 +1087,58 @@ export default function CurriculaPage() {
                         </SelectContent>
                       </Select>
                     </FormField>
-
-                    <FormField label="Course type" htmlFor="nc-kind">
-                      <Select
-                        value={ncKind}
-                        onValueChange={(val) =>
-                          setNcKind(val as "Non-Elective" | "Elective")
-                        }
-                      >
-                        <SelectTrigger id="nc-kind" className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent
-                          position="popper"
-                          side="bottom"
-                          avoidCollisions={false}
-                        >
-                          <SelectItem value="Non-Elective">
-                            Non-Elective
-                          </SelectItem>
-                          <SelectItem value="Elective">Elective</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </FormField>
                   </div>
                 )}
 
                 {(dialog?.kind === "add-slot" ||
                   dialog?.kind === "edit-slot") && (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <FormField
-                      label="Active course"
-                      htmlFor="cu-scourse"
-                      className="sm:col-span-2"
-                    >
-                      <Select
-                        value={sCourseId || "none"}
-                        onValueChange={(value) =>
-                          setSCourseId(value === "none" ? "" : value)
-                        }
+                    {sType === "Elective slot" ? (
+                      <FormField
+                        label="Slot label"
+                        htmlFor="cu-slabel"
+                        className="sm:col-span-2"
                       >
-                        <SelectTrigger id="cu-scourse" className="w-full">
-                          <SelectValue placeholder="Select an active course" />
-                        </SelectTrigger>
-                        <SelectContent
-                          position="popper"
-                          side="bottom"
-                          avoidCollisions={false}
+                        <Input
+                          id="cu-slabel"
+                          value={sLabel}
+                          maxLength={150}
+                          placeholder="For example, Major Elective 1"
+                          onChange={(e) => setSLabel(e.target.value)}
+                        />
+                      </FormField>
+                    ) : (
+                      <FormField
+                        label="Active course"
+                        htmlFor="cu-scourse"
+                        className="sm:col-span-2"
+                      >
+                        <Select
+                          value={sCourseId || "none"}
+                          onValueChange={(value) =>
+                            setSCourseId(value === "none" ? "" : value)
+                          }
                         >
-                          <SelectItem value="none">
-                            Select an active course
-                          </SelectItem>
-                          {activeCourses.map((course) => (
-                            <SelectItem key={course.id} value={course.id}>
-                              {course.code} — {course.title}
+                          <SelectTrigger id="cu-scourse" className="w-full">
+                            <SelectValue placeholder="Select an active course" />
+                          </SelectTrigger>
+                          <SelectContent
+                            position="popper"
+                            side="bottom"
+                            avoidCollisions={false}
+                          >
+                            <SelectItem value="none">
+                              Select an active course
                             </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </FormField>
+                            {activeCourses.map((course) => (
+                              <SelectItem key={course.id} value={course.id}>
+                                {course.code} — {course.title}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </FormField>
+                    )}
 
                     <FormField label="Required units" htmlFor="cu-sunits">
                       <Input

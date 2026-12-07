@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { FormField } from "@/components/features/form-field";
 import { Button } from "@/components/ui/button";
@@ -107,24 +107,24 @@ export function CurriculumSlotDialog({
         },
   });
   const pending = isSubmitting || mutation.isPending;
+  const electiveSlot = useWatch({ control, name: "slot_type" }) === "elective";
 
   async function submit(values: CurriculumSlotValues) {
     if (submitting.current) return;
     submitting.current = true;
     try {
-      const courseValues = { ...values, slot_label: "" };
       if (slot) {
         const result = await update.mutateAsync({
           action: "edit",
           term,
           original: slot,
-          values: courseValues,
+          values,
         });
         onUpdated(result.versionId);
       } else {
         const result = await creation.mutateAsync({
           term,
-          values: courseValues,
+          values,
         });
         onCreated(result.versionId);
       }
@@ -174,81 +174,98 @@ export function CurriculumSlotDialog({
             disabled={pending}
             className="grid min-w-0 gap-4 sm:grid-cols-2"
           >
-            <FormField
-              label="Active course"
-              htmlFor="curriculum-slot-course"
-              className="sm:col-span-2"
-              error={errors.course_id?.message}
-            >
-              <Controller
-                name="course_id"
-                control={control}
-                render={({ field }) => (
-                  <Select
-                    value={field.value || "none"}
-                    onValueChange={(value) =>
-                      field.onChange(value === "none" ? "" : value)
-                    }
-                    disabled={pending || courseOptions.isError}
-                  >
-                    <SelectTrigger
-                      id="curriculum-slot-course"
-                      className="w-full"
-                      aria-invalid={!!errors.course_id}
+            {electiveSlot ? (
+              <FormField
+                label="Slot label"
+                htmlFor="curriculum-slot-label"
+                className="sm:col-span-2"
+                error={errors.slot_label?.message}
+              >
+                <Input
+                  id="curriculum-slot-label"
+                  placeholder="For example, Major Elective 1"
+                  maxLength={150}
+                  aria-invalid={!!errors.slot_label}
+                  {...register("slot_label")}
+                />
+              </FormField>
+            ) : (
+              <FormField
+                label="Active course"
+                htmlFor="curriculum-slot-course"
+                className="sm:col-span-2"
+                error={errors.course_id?.message}
+              >
+                <Controller
+                  name="course_id"
+                  control={control}
+                  render={({ field }) => (
+                    <Select
+                      value={field.value || "none"}
+                      onValueChange={(value) =>
+                        field.onChange(value === "none" ? "" : value)
+                      }
+                      disabled={pending || courseOptions.isError}
                     >
-                      <SelectValue placeholder="Select an active course" />
-                    </SelectTrigger>
-                    <SelectContent
-                      position="popper"
-                      side="bottom"
-                      avoidCollisions={false}
-                    >
-                      <SelectItem value="none">
-                        Select an active course
-                      </SelectItem>
-                      {editing &&
-                        slot.course_id &&
-                        !(courseOptions.data ?? []).some(
-                          (course) => course.id === slot.course_id,
-                        ) && (
-                          <SelectItem value={slot.course_id}>
-                            Current course reference unavailable or inactive
-                          </SelectItem>
-                        )}
-                      {(courseOptions.data ?? []).map((course) => (
-                        <SelectItem key={course.id} value={course.id}>
-                          {course.code} — {course.title}
+                      <SelectTrigger
+                        id="curriculum-slot-course"
+                        className="w-full"
+                        aria-invalid={!!errors.course_id}
+                      >
+                        <SelectValue placeholder="Select an active course" />
+                      </SelectTrigger>
+                      <SelectContent
+                        position="popper"
+                        side="bottom"
+                        avoidCollisions={false}
+                      >
+                        <SelectItem value="none">
+                          Select an active course
                         </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                        {editing &&
+                          slot.course_id &&
+                          !(courseOptions.data ?? []).some(
+                            (course) => course.id === slot.course_id,
+                          ) && (
+                            <SelectItem value={slot.course_id}>
+                              Current course reference unavailable or inactive
+                            </SelectItem>
+                          )}
+                        {(courseOptions.data ?? []).map((course) => (
+                          <SelectItem key={course.id} value={course.id}>
+                            {course.code} — {course.title}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+                {courseOptions.isPending && (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    Loading active courses...
+                  </p>
                 )}
-              />
-              {courseOptions.isPending && (
-                <p role="status" className="text-xs text-muted-foreground">
-                  Loading active courses...
-                </p>
-              )}
-              {courseOptions.isError && (
-                <div className="text-xs text-destructive">
-                  <p role="alert">{slotError(courseOptions.error, false)}</p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={courseOptions.isFetching}
-                    onClick={() => void courseOptions.refetch()}
-                  >
-                    Retry courses
-                  </Button>
-                </div>
-              )}
-              {courseOptions.isSuccess && courseOptions.data.length === 0 && (
-                <p className="text-xs text-muted-foreground">
-                  No active courses are available in this department.
-                </p>
-              )}
-            </FormField>
+                {courseOptions.isError && (
+                  <div className="text-xs text-destructive">
+                    <p role="alert">{slotError(courseOptions.error, false)}</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={courseOptions.isFetching}
+                      onClick={() => void courseOptions.refetch()}
+                    >
+                      Retry courses
+                    </Button>
+                  </div>
+                )}
+                {courseOptions.isSuccess && courseOptions.data.length === 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    No active courses are available in this department.
+                  </p>
+                )}
+              </FormField>
+            )}
             <FormField
               label="Required units"
               htmlFor="curriculum-slot-units"

@@ -238,94 +238,34 @@ describe("Create a course from a curriculum", () => {
     expect(invalidation).toHaveBeenCalledWith({ queryKey: state.detailKey });
   });
 
-  it("retains the created course ID after attachment failure and retries attachment without recreating the course", async () => {
+  it("does not leave a course behind when atomic creation fails", async () => {
     const state = renderSlotDialog();
-    let courseCreates = 0;
-    let attachmentAttempts = 0;
-    const db = getMockDatabase();
+    let requestBody: ApiSchema<"CourseInsert"> | null = null;
     saaisMockServer.use(
       http.post("*/functions/v1/catalog/course", async ({ request }) => {
-        courseCreates++;
-        const body = (await request.json()) as ApiSchema<"CourseInsert">;
-        const created: ApiSchema<"Course"> = {
-          id: "82000000-0000-4000-8000-000000000901",
-          department_id: body.department_id,
-          code: body.code,
-          title: body.title,
-          units: body.units,
-          category: body.category,
-          is_elective: body.is_elective,
-          status: body.status,
-          repeatable_type: body.repeatable_type,
-        };
-        db.courses.push(created);
-        return HttpResponse.json(created, { status: 201 });
+        requestBody = (await request.json()) as ApiSchema<"CourseInsert">;
+        return HttpResponse.json(
+          { message: "Slot could not be saved" },
+          { status: 409 },
+        );
       }),
-      http.post(
-        "*/functions/v1/catalog/curriculum_term_course",
-        async ({ request }) => {
-          attachmentAttempts++;
-          if (attachmentAttempts === 1)
-            return HttpResponse.json(
-              { message: "Temporary attachment failure" },
-              { status: 500 },
-            );
-          const body =
-            (await request.json()) as ApiSchema<"CurriculumTermCourseInsert">;
-          const attached: ApiSchema<"CurriculumTermCourse"> = {
-            ...body,
-            id: "82000000-0000-4000-8000-000000000902",
-          };
-          db.curriculumTermCourses.push(attached);
-          return HttpResponse.json(attached, { status: 201 });
-        },
-      ),
     );
-
-    const addCourseButton = screen.getByRole("button", { name: "Add course" });
-    await waitFor(() =>
-      expect(addCourseButton.hasAttribute("disabled")).toBe(false),
-    );
+    const add = screen.getByRole("button", { name: "Add course" });
+    await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false));
     fireEvent.change(screen.getByLabelText("Course code"), {
-      target: { value: "STEP26 RETRY 101" },
+      target: { value: "ATOMIC 101" },
     });
     fireEvent.change(screen.getByLabelText("Course title"), {
-      target: { value: "Retryable Attachment Course" },
+      target: { value: "Atomic Course" },
     });
-    fireEvent.change(screen.getByLabelText("Units"), {
-      target: { value: "3" },
-    });
-    fireEvent.click(addCourseButton);
-    await waitFor(() => expect(attachmentAttempts).toBe(1), {
-      timeout: 10_000,
-    });
+    fireEvent.click(add);
     await screen.findByRole("alert");
-    const created = db.courses.find(
-      (course) => course.code === "STEP26 RETRY 101",
-    )!;
-
-    const attachmentError = screen.getByRole("alert");
-    expect(attachmentError.textContent).toContain(
-      "Temporary attachment failure",
-    );
-    expect(courseCreates).toBe(1);
+    expect(requestBody).toMatchObject({
+      initial_curriculum_slot: { curriculum_version_id: state.version.id },
+    });
     expect(
-      db.curriculumTermCourses.some((slot) => slot.course_id === created.id),
+      getMockDatabase().courses.some((course) => course.code === "ATOMIC 101"),
     ).toBe(false);
-
-    fireEvent.click(addCourseButton);
-    await waitFor(() =>
-      expect(state.onCreated).toHaveBeenCalledWith(state.version.id),
-    );
-    expect(attachmentAttempts).toBe(2);
-    expect(courseCreates).toBe(1);
-    expect(
-      db.courses.filter((course) => course.code === "STEP26 RETRY 101"),
-    ).toHaveLength(1);
-    expect(
-      db.curriculumTermCourses.find(
-        (slot) => slot.id === "82000000-0000-4000-8000-000000000902",
-      )?.course_id,
-    ).toBe(created.id);
+    expect(state.onCreated).not.toHaveBeenCalled();
   });
 });

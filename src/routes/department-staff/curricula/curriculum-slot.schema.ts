@@ -15,6 +15,17 @@ export const curriculumSlotSchema = z
   })
   .strict()
   .superRefine((values, context) => {
+    // Elective slots are placeholders: a label and no course (curriculum_slot_shape_valid).
+    if (values.slot_type === "elective") {
+      if (!values.slot_label) {
+        context.addIssue({
+          code: "custom",
+          path: ["slot_label"],
+          message: "Enter a label for the elective slot.",
+        });
+      }
+      return;
+    }
     if (!values.course_id) {
       context.addIssue({
         code: "custom",
@@ -26,30 +37,29 @@ export const curriculumSlotSchema = z
 
 export type CurriculumSlotValues = z.infer<typeof curriculumSlotSchema>;
 
+function slotShape(parsed: CurriculumSlotValues) {
+  const elective = parsed.slot_type === "elective";
+  return {
+    course_id: elective ? null : parsed.course_id,
+    is_elective_slot: elective,
+    slot_type: parsed.slot_type,
+    slot_label: elective ? parsed.slot_label : null,
+    nominal_units: parsed.nominal_units,
+  };
+}
+
 export function curriculumSlotRequest(
   termId: string,
   values: CurriculumSlotValues,
 ): ApiSchema<"CurriculumTermCourseInsert"> {
-  const parsed = curriculumSlotSchema.parse(values);
   return {
     curriculum_term_id: termId,
-    course_id: parsed.course_id || null,
-    is_elective_slot: parsed.slot_type === "elective",
-    slot_type: parsed.slot_type,
-    slot_label: parsed.slot_label || null,
-    nominal_units: parsed.nominal_units,
+    ...slotShape(curriculumSlotSchema.parse(values)),
   };
 }
 
 export function curriculumSlotUpdateRequest(
   values: CurriculumSlotValues,
 ): ApiSchema<"CurriculumTermCourseUpdate"> {
-  const parsed = curriculumSlotSchema.parse(values);
-  return {
-    course_id: parsed.course_id || null,
-    is_elective_slot: parsed.slot_type === "elective",
-    slot_type: parsed.slot_type,
-    slot_label: parsed.slot_label || null,
-    nominal_units: parsed.nominal_units,
-  };
+  return slotShape(curriculumSlotSchema.parse(values));
 }

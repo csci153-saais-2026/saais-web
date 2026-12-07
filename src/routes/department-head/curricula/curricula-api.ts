@@ -26,6 +26,7 @@ export const CURRICULUM_SEMESTERS: CurriculumSemester[] = [
 export interface CurriculumCourseSlot {
   id: string;
   courseId: string | null;
+  slotLabel: string | null;
   courseOrSlot: string;
   requiredUnits: number;
   type: CurriculumSlotType;
@@ -156,6 +157,7 @@ async function getCurricula(): Promise<CurriculaData> {
               return {
                 id: slot.id,
                 courseId: slot.course_id,
+                slotLabel: slot.slot_label ?? null,
                 courseOrSlot: course
                   ? `${course.code} — ${course.title}`
                   : (slot.slot_label ?? "Unnamed slot"),
@@ -299,42 +301,47 @@ export async function deleteCurriculumTerm(id: string) {
   );
 }
 
+export type CurriculumSlotInput = {
+  /** Required for fixed courses; ignored for elective slots. */
+  courseId: string;
+  /** Required for elective slots; ignored for fixed courses. */
+  label: string;
+  units: number;
+  type: CurriculumSlotType;
+};
+
+// Matches curriculum_slot_shape_valid: an elective slot has a label and no
+// course; a fixed course has a course and no label.
+function slotBody({ courseId, label, units, type }: CurriculumSlotInput) {
+  const elective = type === "Elective slot";
+  return {
+    course_id: elective ? null : courseId,
+    slot_label: elective ? label.trim() : null,
+    nominal_units: units,
+    slot_type: SLOT_TYPE_API[type],
+    is_elective_slot: elective,
+  };
+}
+
 export async function createCurriculumSlot(
   termId: string,
-  courseId: string,
-  units: number,
-  type: CurriculumSlotType,
+  slot: CurriculumSlotInput,
 ) {
   return unwrapApiResult(
     await apiClient.POST("/functions/v1/catalog/curriculum_term_course", {
-      body: {
-        curriculum_term_id: termId,
-        course_id: courseId,
-        slot_label: null,
-        nominal_units: units,
-        slot_type: SLOT_TYPE_API[type],
-        is_elective_slot: type === "Elective slot",
-      },
+      body: { curriculum_term_id: termId, ...slotBody(slot) },
     }),
   );
 }
 
 export async function updateCurriculumSlot(
   id: string,
-  courseId: string,
-  units: number,
-  type: CurriculumSlotType,
+  slot: CurriculumSlotInput,
 ) {
   return unwrapApiResult(
     await apiClient.PATCH("/functions/v1/catalog/curriculum_term_course/{id}", {
       params: { path: { id } },
-      body: {
-        course_id: courseId,
-        slot_label: null,
-        nominal_units: units,
-        slot_type: SLOT_TYPE_API[type],
-        is_elective_slot: type === "Elective slot",
-      },
+      body: slotBody(slot),
     }),
   );
 }
@@ -355,10 +362,13 @@ export type CreateCatalogCourseInput = {
   code: string;
   title: string;
   units: number;
-  elective: boolean;
-  termId: string;
+  versionId: string;
+  year: number;
+  termSequence: number;
 };
 
+// A catalog course always fills a fixed slot; elective slots are added from
+// "Add course / slot" with a label and no course.
 export async function createCatalogCourse(input: CreateCatalogCourseInput) {
   const course = unwrapApiResult(
     await apiClient.POST("/functions/v1/catalog/course", {
@@ -367,21 +377,16 @@ export async function createCatalogCourse(input: CreateCatalogCourseInput) {
         code: input.code,
         title: input.title,
         units: input.units,
-        category: input.elective ? "elective" : "major",
-        is_elective: input.elective,
+        category: "major",
+        is_elective: false,
         status: "active",
         repeatable_type: "none",
-      },
-    }),
-  );
-  unwrapApiResult(
-    await apiClient.POST("/functions/v1/catalog/curriculum_term_course", {
-      body: {
-        curriculum_term_id: input.termId,
-        course_id: course.id,
-        nominal_units: input.units,
-        slot_type: input.elective ? "elective" : "required",
-        is_elective_slot: input.elective,
+        initial_curriculum_slot: {
+          curriculum_version_id: input.versionId,
+          year_level: input.year,
+          term_sequence: input.termSequence,
+          slot_type: "required",
+        },
       },
     }),
   );

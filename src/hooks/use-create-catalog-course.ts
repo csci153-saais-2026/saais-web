@@ -14,13 +14,18 @@ import {
   type EditableCourseValues,
 } from "@/routes/department-staff/course-catalog/course.schema";
 import type { Course } from "@/routes/department-staff/curricula/curricula.api";
+import type { ApiSchema } from "@/lib/api";
 
 export function useCreateCatalogCourse() {
   const scope = useStaffScope();
   const queryClient = useQueryClient();
   return useMutation({
     retry: false,
-    mutationFn: async (values: CourseValues): Promise<CatalogCourse> => {
+    mutationFn: async (
+      values: CourseValues & {
+        initial_curriculum_slot?: ApiSchema<"InitialCurriculumSlotInput">;
+      },
+    ): Promise<CatalogCourse> => {
       if (
         scope.status !== "ready" ||
         !scope.departmentIds.includes(scope.departmentId)
@@ -29,9 +34,11 @@ export function useCreateCatalogCourse() {
           "An authorized department is required to create a course.",
         );
       }
-      const course = await createCatalogCourse(
-        courseCreateRequest(scope.departmentId, values),
-      );
+      const { initial_curriculum_slot, ...courseValues } = values;
+      const course = await createCatalogCourse({
+        ...courseCreateRequest(scope.departmentId, courseValues),
+        ...(initial_curriculum_slot ? { initial_curriculum_slot } : {}),
+      });
       if (!course?.id || course.department_id !== scope.departmentId) {
         throw new Error(
           "The course creation result could not be confirmed in your authorized department. Refresh the catalog before retrying.",
@@ -39,7 +46,7 @@ export function useCreateCatalogCourse() {
       }
       return course;
     },
-    onSuccess: async (course) => {
+    onSuccess: async (course, values) => {
       if (scope.status !== "ready") return;
       const profileId = scope.profileId;
       const departmentId = scope.departmentId;
@@ -68,6 +75,32 @@ export function useCreateCatalogCourse() {
           ),
         }),
         queryClient.invalidateQueries({ queryKey: courseOptionsKey }),
+        ...(values.initial_curriculum_slot
+          ? [
+              queryClient.invalidateQueries({
+                queryKey: staffQueryKeys.resource(
+                  profileId,
+                  departmentId,
+                  "curriculum-overview",
+                  {
+                    versionId:
+                      values.initial_curriculum_slot.curriculum_version_id,
+                  },
+                ),
+              }),
+            ]
+          : []),
+        ...(values.initial_curriculum_slot
+          ? [
+              queryClient.invalidateQueries({
+                queryKey: staffQueryKeys.resource(
+                  profileId,
+                  departmentId,
+                  "curricula",
+                ),
+              }),
+            ]
+          : []),
       ]);
     },
   });

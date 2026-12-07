@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "@/lib/api";
-import { updateCurriculumVersion } from "./curricula-api";
+import { createCatalogCourse, updateCurriculumVersion } from "./curricula-api";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -24,4 +24,34 @@ describe("updateCurriculumVersion", () => {
     expect(bodies[0]).not.toHaveProperty("status");
     expect(bodies[1]).toHaveProperty("status", "closed");
   });
+});
+
+it("creates a course and curriculum slot with one atomic request", async () => {
+  const post = vi.spyOn(apiClient, "POST").mockResolvedValue({
+    data: { id: "course" },
+    response: new Response(),
+  } as never);
+  await createCatalogCourse({
+    departmentId: "department",
+    code: "NEW 1",
+    title: "New course",
+    units: 3,
+    versionId: "version",
+    year: 2,
+    termSequence: 1,
+  });
+  expect(post).toHaveBeenCalledOnce();
+  expect(post).toHaveBeenCalledWith(
+    "/functions/v1/catalog/course",
+    expect.objectContaining({
+      body: expect.objectContaining({
+        initial_curriculum_slot: {
+          curriculum_version_id: "version",
+          year_level: 2,
+          term_sequence: 1,
+          slot_type: "required",
+        },
+      }),
+    }),
+  );
 });
