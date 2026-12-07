@@ -2142,16 +2142,20 @@ export const saaisMswHandlers = [
       const existingRoleAssignments = db.roleAssignments.filter(
         (assignment) => assignment.profile_id === profileId,
       );
-      const replacementAssignments = requestedAssignments?.map(
-        (assignment) => ({
+      const replacementAssignments = requestedAssignments?.map((assignment) => {
+        // A System Admin grant is institution-wide and never has an organization.
+        const institutionWide = assignment.role === "admin";
+        return {
           id: nextSyntheticUuid(),
           profile_id: profileId,
           role: assignment.role,
-          faculty_id: assignment.faculty_id ?? null,
-          department_id: assignment.department_id ?? null,
+          faculty_id: institutionWide ? null : (assignment.faculty_id ?? null),
+          department_id: institutionWide
+            ? null
+            : (assignment.department_id ?? null),
           created_at: "2026-11-10T09:00:00Z",
-        }),
-      );
+        };
+      });
       const updated: ApiSchema<"Profile"> = {
         ...profile,
         ...(body.full_name !== undefined ? { full_name: body.full_name } : {}),
