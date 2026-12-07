@@ -167,6 +167,22 @@ describe("admin accounts model", () => {
     });
   });
 
+  it("builds an admin invitation without departmental roles and without organization", () => {
+    expect(
+      buildAccountInviteRequest({
+        ...studentInvite,
+        primaryRole: "admin",
+        additionalRoles: [],
+        facultyId: "",
+        departmentId: "",
+      }),
+    ).toEqual({
+      email: "new.student@vsu.edu.ph",
+      full_name: "New Student",
+      role: "admin",
+    });
+  });
+
   it("validates self-assignment and required student fields", () => {
     expect(
       validateAccountInvite(

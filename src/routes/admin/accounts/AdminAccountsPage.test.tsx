@@ -703,6 +703,117 @@ describe("AdminAccountsPage", () => {
     expect(screen.getByRole("combobox", { name: "Department" })).toBeTruthy();
   });
 
+  describe("System Admin role management", () => {
+    // An admin account; set `email` to the signed-in user's to make it their own.
+    const adminAccount = (email: string) => ({
+      ...account,
+      profile: {
+        ...account.profile,
+        id: "admin-1",
+        role: "admin",
+        roles: ["admin"],
+        email,
+        full_name: "Ada Admin",
+        faculty_id: null,
+        department_id: null,
+      },
+      role_assignments: [
+        {
+          id: "role-admin",
+          profile_id: "admin-1",
+          role: "admin",
+          faculty_id: null,
+          department_id: null,
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    });
+
+    function listAccounts(accounts: unknown[]) {
+      getMock.mockImplementation((path: string) =>
+        Promise.resolve({
+          data:
+            path === "/functions/v1/accounts"
+              ? accounts
+              : path === "/rest/v1/faculty"
+                ? faculties
+                : path === "/rest/v1/department"
+                  ? departments
+                  : [],
+          response: new Response(),
+        }),
+      );
+    }
+
+    async function chooseOption(label: string, option: string) {
+      fireEvent.click(screen.getByRole("combobox", { name: label }));
+      fireEvent.click(await screen.findByRole("option", { name: option }));
+    }
+
+    it("keeps System Admin institution-wide when adding department roles to an admin account", async () => {
+      listAccounts([adminAccount("ada@vsu.edu.ph")]);
+      renderPage();
+      await screen.findByText("Ada Admin");
+      clickAccountAction("Ada Admin", "Edit");
+      await screen.findByRole("dialog");
+
+      fireEvent.click(screen.getByRole("checkbox", { name: "Adviser" }));
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Department Head" }),
+      );
+      await chooseOption("Faculty", "Faculty of Computing");
+      await chooseOption("Department", "Computer Science");
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => expect(patchMock).toHaveBeenCalledOnce());
+      expect(patchMock.mock.calls[0][1].body).toEqual({
+        full_name: "Ada Admin",
+        role: "admin",
+        role_assignments: [
+          { role: "admin", faculty_id: null, department_id: null },
+          {
+            role: "adviser",
+            faculty_id: "faculty-1",
+            department_id: "department-1",
+          },
+          {
+            role: "department_head",
+            faculty_id: "faculty-1",
+            department_id: "department-1",
+          },
+        ],
+        faculty_id: "faculty-1",
+        department_id: "department-1",
+        status: "active",
+      });
+    });
+
+    it("lets an admin account without department roles leave its organization empty", async () => {
+      listAccounts([adminAccount("ada@vsu.edu.ph")]);
+      renderPage();
+      await screen.findByText("Ada Admin");
+      clickAccountAction("Ada Admin", "Edit");
+      await screen.findByRole("dialog");
+
+      expect(
+        screen.getByText(
+          /Optional\. System Admin access stays institution-wide/,
+        ),
+      ).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+      await waitFor(() => expect(patchMock).toHaveBeenCalledOnce());
+      expect(patchMock.mock.calls[0][1].body).toMatchObject({
+        role: "admin",
+        role_assignments: [
+          { role: "admin", faculty_id: null, department_id: null },
+        ],
+        faculty_id: null,
+        department_id: null,
+      });
+    });
+  });
+
   it("allows resending declined, expired, and revoked invitations while keeping revoke pending-only", async () => {
     const declinedStudent = {
       ...account,
