@@ -10,6 +10,7 @@ import {
   updateCurriculumSlot,
   updateCurriculumTerm,
   updateCurriculumVersion,
+  type CurriculumSlotInput,
 } from "./curricula-api";
 
 const KEY = ["department-head", "curricula"] as const;
@@ -66,29 +67,16 @@ export function useCurriculaActions() {
   const createSlot = useMutation({
     mutationFn: ({
       termId,
-      courseId,
-      units,
-      type,
+      slot,
     }: {
       termId: string;
-      courseId: string;
-      units: number;
-      type: Parameters<typeof createCurriculumSlot>[3];
-    }) => createCurriculumSlot(termId, courseId, units, type),
+      slot: CurriculumSlotInput;
+    }) => createCurriculumSlot(termId, slot),
     onSuccess,
   });
   const updateSlot = useMutation({
-    mutationFn: ({
-      id,
-      courseId,
-      units,
-      type,
-    }: {
-      id: string;
-      courseId: string;
-      units: number;
-      type: Parameters<typeof updateCurriculumSlot>[3];
-    }) => updateCurriculumSlot(id, courseId, units, type),
+    mutationFn: ({ id, slot }: { id: string; slot: CurriculumSlotInput }) =>
+      updateCurriculumSlot(id, slot),
     onSuccess,
   });
   const deleteSlot = useMutation({
@@ -119,18 +107,10 @@ export function useCurriculaActions() {
       sem: Parameters<typeof updateCurriculumTerm>[2],
     ) => updateTerm.mutateAsync({ id, year, sem }),
     deleteTerm: (id: string) => deleteTerm.mutateAsync(id),
-    createSlot: (
-      termId: string,
-      courseId: string,
-      units: number,
-      type: Parameters<typeof createCurriculumSlot>[3],
-    ) => createSlot.mutateAsync({ termId, courseId, units, type }),
-    updateSlot: (
-      id: string,
-      courseId: string,
-      units: number,
-      type: Parameters<typeof updateCurriculumSlot>[3],
-    ) => updateSlot.mutateAsync({ id, courseId, units, type }),
+    createSlot: (termId: string, slot: CurriculumSlotInput) =>
+      createSlot.mutateAsync({ termId, slot }),
+    updateSlot: (id: string, slot: CurriculumSlotInput) =>
+      updateSlot.mutateAsync({ id, slot }),
     deleteSlot: (id: string) => deleteSlot.mutateAsync(id),
     createCourse: (input: Parameters<typeof createCatalogCourse>[0]) =>
       createCourse.mutateAsync(input),
