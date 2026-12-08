@@ -4,9 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StaffScopeContext } from "../shared/use-staff-scope";
 import { ApiClientError, normalizeApiError } from "@/lib/api";
 import { staffQueryKeys } from "../shared/staff-query-keys";
+import { curriculumSlotCoursesKey } from "@/hooks/use-curricula";
 import {
   deleteCurriculumSlot,
-  listCurriculumCourses,
+  listActiveCourses,
   updateCurriculumSlot,
   type Course,
   type CurriculumSlot,
@@ -19,7 +20,7 @@ import { CurriculumSlotDialog } from "./CurriculumSlotDialog";
 vi.mock("./curricula.api", () => ({
   createCurriculumSlot: vi.fn(),
   deleteCurriculumSlot: vi.fn(),
-  listCurriculumCourses: vi.fn(),
+  listActiveCourses: vi.fn(),
   updateCurriculumSlot: vi.fn(),
   createCurriculumTerm: vi.fn(),
   createCurriculumVersion: vi.fn(),
@@ -89,11 +90,7 @@ const detailKey = staffQueryKeys.resource(
   "curriculum-overview",
   { versionId: "version" },
 );
-const coursesKey = staffQueryKeys.resource(
-  "staff",
-  "department",
-  "curriculum-course-options",
-);
+const coursesKey = curriculumSlotCoursesKey("staff", "department");
 
 function mount(
   options: {
@@ -147,7 +144,7 @@ function conflict(message: string, status = 409) {
 }
 
 beforeEach(() => {
-  vi.mocked(listCurriculumCourses).mockResolvedValue([course]);
+  vi.mocked(listActiveCourses).mockResolvedValue([course]);
   vi.mocked(updateCurriculumSlot).mockImplementation(async (id, body) => ({
     ...slot,
     ...body,

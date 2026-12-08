@@ -253,6 +253,43 @@ export async function readCurriculum(versionId: string, signal?: AbortSignal) {
   return { terms, slots, courses };
 }
 
+/**
+ * Active courses from every department, for the curriculum course picker. A
+ * curriculum may require courses owned by other departments (Math, NSTP), and
+ * each course keeps its owning department. Reads every page.
+ */
+export async function listActiveCourses(
+  signal?: AbortSignal,
+): Promise<Course[]> {
+  const courses: Course[] = [];
+  for (let offset = 0; offset <= 100_000;) {
+    const result = await apiClient.GET("/rest/v1/course", {
+      params: {
+        query: {
+          status: postgrestFilter.eq("active"),
+          select: "id,department_id,code,title,units,status,repeatable_type",
+          order: "code.asc,id.asc",
+          limit: READ_LIMIT,
+          offset,
+        },
+      },
+      signal,
+    });
+    const page = unwrapApiResult<Course[]>(result);
+    if (!Array.isArray(page))
+      throw new Error("Active courses returned invalid data.");
+    courses.push(...page);
+    const total = parseContentRange(
+      result.response.headers.get("Content-Range"),
+    )?.total;
+    if (total == null ? page.length < READ_LIMIT : courses.length >= total)
+      return courses.filter((course) => course.status === "active");
+    if (page.length === 0) break;
+    offset += page.length;
+  }
+  throw new Error("The complete course catalog could not be loaded.");
+}
+
 /** Active course choices are restricted to the resolved department. */
 export async function listCurriculumCourses(
   departmentId: string,

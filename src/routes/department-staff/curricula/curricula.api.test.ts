@@ -16,6 +16,7 @@ import {
   deleteCurriculumSlot,
   deleteCurriculumTerm,
   deleteCurriculumVersion,
+  listActiveCourses,
   listCurricula,
   listCurriculumCourses,
   readCurriculum,
@@ -116,6 +117,59 @@ describe("Curriculum typed reads", () => {
       { id: "active", department_id: "department" },
     ]);
   });
+  it("loads active courses from every department across pages for the curriculum picker", async () => {
+    const offsets: string[] = [];
+    server.use(
+      http.get("*/rest/v1/course", ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        expect(query.get("department_id")).toBeNull();
+        expect(query.get("status")).toBe("eq.active");
+        offsets.push(query.get("offset") ?? "");
+        const course = {
+          title: "Course",
+          units: 3,
+          repeatable_type: "none",
+          status: "active",
+        };
+        const rows =
+          query.get("offset") === "0"
+            ? [
+                {
+                  id: "cs",
+                  department_id: "computing",
+                  code: "CS 101",
+                  ...course,
+                },
+                {
+                  id: "math",
+                  department_id: "math",
+                  code: "Math 11",
+                  ...course,
+                },
+              ]
+            : [
+                {
+                  id: "nstp",
+                  department_id: "nstp",
+                  code: "NSTP 11",
+                  ...course,
+                },
+              ];
+        return HttpResponse.json(rows, {
+          headers: {
+            "Content-Range": `${query.get("offset")}-${Number(query.get("offset")) + rows.length - 1}/3`,
+          },
+        });
+      }),
+    );
+    await expect(listActiveCourses()).resolves.toMatchObject([
+      { id: "cs", department_id: "computing" },
+      { id: "math", department_id: "math" },
+      { id: "nstp", department_id: "nstp" },
+    ]);
+    expect(offsets).toEqual(["0", "2"]);
+  });
+
   it("updates and deletes requirements through their typed catalog endpoints", async () => {
     const body = {
       course_id: null,

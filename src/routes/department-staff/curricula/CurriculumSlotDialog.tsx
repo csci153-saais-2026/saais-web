@@ -22,7 +22,7 @@ import {
 import { ApiClientError } from "@/lib/api";
 import {
   useCreateCurriculumSlot,
-  useCurriculumCourses,
+  useCurriculumSlotCourses,
   useManageCurriculumSlot,
 } from "@/hooks/use-curricula";
 import type {
@@ -81,7 +81,7 @@ export function CurriculumSlotDialog({
   const creation = useCreateCurriculumSlot();
   const update = useManageCurriculumSlot();
   const editing = slot !== undefined;
-  const courseOptions = useCurriculumCourses();
+  const courseOptions = useCurriculumSlotCourses();
   const mutation = editing ? update : creation;
   const submitting = useRef(false);
   const {
@@ -261,7 +261,7 @@ export function CurriculumSlotDialog({
                 )}
                 {courseOptions.isSuccess && courseOptions.data.length === 0 && (
                   <p className="text-xs text-muted-foreground">
-                    No active courses are available in this department.
+                    No active courses are available in the catalog.
                   </p>
                 )}
               </FormField>

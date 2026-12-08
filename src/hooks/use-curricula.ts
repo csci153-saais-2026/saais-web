@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { staffQueryKeys } from "@/routes/department-staff/shared/staff-query-keys";
 import { useStaffScope } from "@/routes/department-staff/shared/use-staff-scope";
 import {
@@ -8,6 +13,7 @@ import {
   deleteCurriculumSlot,
   deleteCurriculumTerm,
   deleteCurriculumVersion,
+  listActiveCourses,
   listCurricula,
   listCurriculumCourses,
   readCurriculum,
@@ -34,6 +40,50 @@ import {
   curriculumSlotUpdateRequest,
   type CurriculumSlotValues,
 } from "@/routes/department-staff/curricula/curriculum-slot.schema";
+
+/**
+ * Cache key for the curriculum course picker. A curriculum may require active
+ * courses owned by any department (for example Math or NSTP), so this list is
+ * not limited to the staff member's department.
+ */
+export function curriculumSlotCoursesKey(
+  profileId: string,
+  departmentId: string,
+) {
+  return staffQueryKeys.resource(
+    profileId,
+    departmentId,
+    "curriculum-course-options",
+    { scope: "all-departments" },
+  );
+}
+
+/**
+ * Finds an active course in the cached picker list, or in the department list
+ * that a just-created catalog course is added to.
+ */
+function findCachedActiveCourse(
+  queryClient: QueryClient,
+  profileId: string,
+  departmentId: string,
+  courseId: string,
+): Course | undefined {
+  const keys = [
+    curriculumSlotCoursesKey(profileId, departmentId),
+    staffQueryKeys.resource(
+      profileId,
+      departmentId,
+      "curriculum-course-options",
+    ),
+  ];
+  for (const key of keys) {
+    const match = queryClient
+      .getQueryData<Course[]>(key)
+      ?.find((item) => item.id === courseId && item.status === "active");
+    if (match) return match;
+  }
+  return undefined;
+}
 
 type TermChange = { original: CurriculumTerm } & (
   { action: "edit"; values: CurriculumTermValues } | { action: "delete" }
@@ -383,24 +433,16 @@ export function useCreateCurriculumSlot() {
         parsed.slot_type === "required" ||
         parsed.slot_type === "pe" ||
         parsed.slot_type === "nstp";
-      const coursesKey = staffQueryKeys.resource(
-        scope.profileId,
-        scope.departmentId,
-        "curriculum-course-options",
-      );
-      const courses = queryClient.getQueryData<Course[]>(coursesKey) ?? [];
       const course = fixedCourse
-        ? courses.find(
-            (item) =>
-              item.id === parsed.course_id &&
-              item.department_id === scope.departmentId &&
-              item.status === "active",
+        ? findCachedActiveCourse(
+            queryClient,
+            scope.profileId,
+            scope.departmentId,
+            parsed.course_id,
           )
         : undefined;
       if (fixedCourse && parsed.course_id && !course)
-        throw new Error(
-          "Select an active course from your department catalog and retry.",
-        );
+        throw new Error("Select an active course from the catalog and retry.");
       const request = curriculumSlotRequest(term.id, parsed);
       const slot = await createCurriculumSlot(request);
       if (!slot?.id || slot.curriculum_term_id !== term.id) {
@@ -560,18 +602,12 @@ export function useManageCurriculumSlot() {
         parsed.slot_type === "required" ||
         parsed.slot_type === "pe" ||
         parsed.slot_type === "nstp";
-      const coursesKey = staffQueryKeys.resource(
-        scope.profileId,
-        scope.departmentId,
-        "curriculum-course-options",
-      );
-      const courses = queryClient.getQueryData<Course[]>(coursesKey) ?? [];
       const course = fixedCourse
-        ? courses.find(
-            (item) =>
-              item.id === parsed.course_id &&
-              item.department_id === scope.departmentId &&
-              item.status === "active",
+        ? findCachedActiveCourse(
+            queryClient,
+            scope.profileId,
+            scope.departmentId,
+            parsed.course_id,
           )
         : undefined;
       const retainingOriginalCourse =
@@ -582,9 +618,7 @@ export function useManageCurriculumSlot() {
         !course &&
         !retainingOriginalCourse
       )
-        throw new Error(
-          "Select an active course from your department catalog and retry.",
-        );
+        throw new Error("Select an active course from the catalog and retry.");
       const request = curriculumSlotUpdateRequest(parsed);
       const response = await updateCurriculumSlot(current.id, request);
       if (
@@ -1036,6 +1070,25 @@ export function useCurriculumCourses(enabled = true) {
       if (!active)
         throw new Error("Course requests require an authorized department.");
       return listCurriculumCourses(active.departmentId, signal);
+    },
+  });
+}
+
+/** Active courses from every department, for adding requirements to a curriculum. */
+export function useCurriculumSlotCourses() {
+  const scope = useStaffScope();
+  const active = scope.status === "ready" ? scope : null;
+  return useQuery({
+    queryKey: curriculumSlotCoursesKey(
+      active?.profileId ?? "",
+      active?.departmentId ?? "",
+    ),
+    enabled: active !== null,
+    retry: false,
+    queryFn: ({ signal }) => {
+      if (!active)
+        throw new Error("Course requests require an authorized department.");
+      return listActiveCourses(signal);
     },
   });
 }
