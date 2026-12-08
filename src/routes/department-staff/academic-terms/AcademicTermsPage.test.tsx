@@ -294,11 +294,14 @@ describe("Department Staff academic terms", () => {
     );
     const addTermButton = screen.getByRole("button", { name: "Add a term" });
     expect(addTermButton.querySelector("svg")).not.toBeNull();
-    const termRows = screen.getAllByRole("row").slice(1);
+    const termHistory = screen
+      .getByRole("columnheader", { name: "Academic year" })
+      .closest("table") as HTMLElement;
+    const termRows = within(termHistory).getAllByRole("row").slice(1);
     expect(termRows).toHaveLength(3);
     expect(termRows[0]?.textContent).toContain("2026");
     expect(termRows[1]?.textContent).toContain("2025");
-    expect(screen.queryByText(/Opened subjects|Team offerings/i)).toBeNull();
+    expect(screen.getAllByText("Opened subjects").length).toBeGreaterThan(0);
   });
 
   it("shows only View term when department encoding is closed", async () => {
