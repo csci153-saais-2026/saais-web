@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ApiClientError } from "@/lib/api";
+import { OpenedSubjectsPanel } from "./OpenedSubjectsPanel";
 import { useStaffScope } from "@/routes/department-staff/shared/use-staff-scope";
 import { useAcademicTerms } from "@/hooks/use-academic-terms";
 import type { SchoolTerm } from "./academic-terms.api";
@@ -284,6 +285,10 @@ export default function AcademicTermsPage() {
           />
         )}
       </AccountSkeleton>
+
+      {academicTerms.data && (
+        <OpenedSubjectsPanel terms={academicTerms.data.terms} />
+      )}
 
       {termToView &&
         (() => {
