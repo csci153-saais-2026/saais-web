@@ -82,4 +82,23 @@ describe("audit-log.api", () => {
     expect(toManilaDayKey("2026-10-14T18:00:00Z")).toBe("2026-10-15");
     expect(toManilaDayKey("invalid-date")).toBe("");
   });
+
+  it("requests Dean audit entries in bounded, offset pages", async () => {
+    loginAsMockPersona("dean");
+    let requestUrl: URL | undefined;
+    saaisMockServer.use(
+      http.get("*/rest/v1/audit_log_entry", ({ request }) => {
+        requestUrl = new URL(request.url);
+        return HttpResponse.json([]);
+      }),
+    );
+
+    await getDeanAuditLogEntries(undefined, undefined, 100);
+
+    expect(requestUrl?.searchParams.get("limit")).toBe("100");
+    expect(requestUrl?.searchParams.get("offset")).toBe("100");
+    expect(requestUrl?.searchParams.get("order")).toBe(
+      "created_at.desc,id.desc",
+    );
+  });
 });

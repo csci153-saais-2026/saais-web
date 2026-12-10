@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router";
 import {
@@ -124,5 +124,51 @@ describe("DeanAuditLogPage", () => {
       screen.getByText("Faculty information is unavailable for this account."),
     ).toBeTruthy();
     expect(screen.queryByText(/Faculty of Computing/i)).toBeNull();
+  });
+
+  it("loads older audit entries in a second bounded request", async () => {
+    loginAsMockPersona("dean");
+    saaisMockServer.use(
+      http.get("*/rest/v1/audit_log_entry", ({ request }) => {
+        const offset = Number(new URL(request.url).searchParams.get("offset"));
+        const start = offset === 0 ? 0 : 100;
+        const end = offset === 0 ? 100 : 101;
+        return HttpResponse.json(
+          Array.from({ length: end - start }, (_, index) => {
+            const entryNumber = start + index;
+            return {
+              id: `00000000-0000-4000-8000-${String(entryNumber).padStart(12, "0")}`,
+              actor_id: null,
+              actor_name: `Audit actor ${entryNumber}`,
+              actor_role: "dean",
+              student_id: null,
+              student_name: null,
+              student_number: null,
+              target_label: null,
+              action: "viewDeanReport",
+              action_category: "view",
+              entity_type: "report",
+              entity_id: null,
+              details_summary: "Viewed a report",
+              old_value: null,
+              new_value: null,
+              reason: null,
+              created_at: "2026-12-10T12:00:00Z",
+            } satisfies Record<string, unknown>;
+          }),
+        );
+      }),
+    );
+
+    renderAuditLogPage();
+
+    expect(await screen.findByText("Audit actor 99")).toBeTruthy();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Load older entries" }),
+    );
+    expect(await screen.findByText("Audit actor 100")).toBeTruthy();
+    expect(
+      await screen.findByText("All available audit entries are loaded."),
+    ).toBeTruthy();
   });
 });

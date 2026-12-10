@@ -1,8 +1,11 @@
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import type { ApiSchema } from "@/lib/api";
 import { toManilaDayKey } from "@/routes/dean/audit-log/audit-date";
-import { getDeanAuditLogEntries } from "@/routes/dean/audit-log/audit-log.api";
+import {
+  DEAN_AUDIT_PAGE_SIZE,
+  getDeanAuditLogEntries,
+} from "@/routes/dean/audit-log/audit-log.api";
 import { useDeanFaculty } from "@/routes/dean/shared/use-dean-faculty";
 import type { DeanAuditAction, DeanAuditEntry } from "@/routes/dean/types";
 
@@ -68,16 +71,22 @@ function toDeanAuditEntry(
 }
 
 export function useDeanAuditLog() {
-  const entriesQuery = useQuery({
+  const entriesQuery = useInfiniteQuery({
     queryKey: ["dean", "audit-log"],
-    queryFn: ({ signal }) => getDeanAuditLogEntries(signal),
+    initialPageParam: 0,
+    queryFn: ({ signal, pageParam }) =>
+      getDeanAuditLogEntries(signal, undefined, pageParam),
+    getNextPageParam: (lastPage, _pages, lastOffset) =>
+      lastPage.length === DEAN_AUDIT_PAGE_SIZE
+        ? lastOffset + DEAN_AUDIT_PAGE_SIZE
+        : undefined,
   });
 
   const facultyQuery = useDeanFaculty();
 
   const entries = useMemo(
-    () => (entriesQuery.data ?? []).map(toDeanAuditEntry),
-    [entriesQuery.data],
+    () => (entriesQuery.data?.pages.flat() ?? []).map(toDeanAuditEntry),
+    [entriesQuery.data?.pages],
   );
 
   const isLoading = entriesQuery.isLoading || facultyQuery.isLoading;
@@ -89,13 +98,21 @@ export function useDeanAuditLog() {
     void Promise.all([entriesQuery.refetch(), facultyQuery.refetch()]);
   };
 
+  const loadOlderEntries = () => {
+    void entriesQuery.fetchNextPage();
+  };
+
   return {
     entries,
     hasData: Boolean(entriesQuery.data),
+    hasNextPage: entriesQuery.hasNextPage,
     facultyName: facultyQuery.facultyName,
     isLoading,
-    isError,
+    isError: entriesQuery.isLoadingError || facultyQuery.isError,
+    isFetchingNextPage: entriesQuery.isFetchingNextPage,
+    isFetchNextPageError: entriesQuery.isFetchNextPageError,
     isFacultyUnavailable,
+    loadOlderEntries,
     refetch,
   };
 }
