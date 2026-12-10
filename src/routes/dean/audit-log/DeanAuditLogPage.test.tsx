@@ -126,16 +126,19 @@ describe("DeanAuditLogPage", () => {
     expect(screen.queryByText(/Faculty of Computing/i)).toBeNull();
   });
 
-  it("loads older audit entries in a second bounded request", async () => {
+  it("deduplicates overlapping pages and continues from the raw page offset", async () => {
     loginAsMockPersona("dean");
     saaisMockServer.use(
       http.get("*/rest/v1/audit_log_entry", ({ request }) => {
         const offset = Number(new URL(request.url).searchParams.get("offset"));
-        const start = offset === 0 ? 0 : 100;
-        const end = offset === 0 ? 100 : 101;
+        const entryNumbers =
+          offset === 0
+            ? Array.from({ length: 100 }, (_, index) => index)
+            : offset === 100
+              ? Array.from({ length: 100 }, (_, index) => 99 + index)
+              : [199];
         return HttpResponse.json(
-          Array.from({ length: end - start }, (_, index) => {
-            const entryNumber = start + index;
+          entryNumbers.map((entryNumber) => {
             return {
               id: `00000000-0000-4000-8000-${String(entryNumber).padStart(12, "0")}`,
               actor_id: null,
@@ -167,6 +170,13 @@ describe("DeanAuditLogPage", () => {
       await screen.findByRole("button", { name: "Load older entries" }),
     );
     expect(await screen.findByText("Audit actor 100")).toBeTruthy();
+    expect(screen.getAllByText("Audit actor 99")).toHaveLength(1);
+    expect(screen.getByText(/among 199 loaded/)).toBeTruthy();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Load older entries" }),
+    );
+    expect(await screen.findByText("Audit actor 199")).toBeTruthy();
+    expect(screen.getByText(/among 200 loaded/)).toBeTruthy();
     expect(
       await screen.findByText("All available audit entries are loaded."),
     ).toBeTruthy();

@@ -84,13 +84,21 @@ export function useDeanAuditLog() {
 
   const facultyQuery = useDeanFaculty();
 
-  const entries = useMemo(
-    () => (entriesQuery.data?.pages.flat() ?? []).map(toDeanAuditEntry),
-    [entriesQuery.data?.pages],
-  );
+  const entries = useMemo(() => {
+    const entriesById = new Map<string, ApiSchema<"AuditLogEntry">>();
+    for (const page of entriesQuery.data?.pages ?? []) {
+      for (const entry of page) {
+        if (!entriesById.has(entry.id)) entriesById.set(entry.id, entry);
+      }
+    }
+    return [...entriesById.values()].map(toDeanAuditEntry);
+  }, [entriesQuery.data?.pages]);
 
   const isLoading = entriesQuery.isLoading || facultyQuery.isLoading;
-  const isError = entriesQuery.isError || facultyQuery.isError;
+  const isError =
+    entriesQuery.isLoadingError ||
+    (entriesQuery.isRefetchError && !entriesQuery.isFetchNextPageError) ||
+    facultyQuery.isError;
   const isFacultyUnavailable =
     !isLoading && !isError && !facultyQuery.facultyName;
 
@@ -108,7 +116,7 @@ export function useDeanAuditLog() {
     hasNextPage: entriesQuery.hasNextPage,
     facultyName: facultyQuery.facultyName,
     isLoading,
-    isError: entriesQuery.isLoadingError || facultyQuery.isError,
+    isError,
     isFetchingNextPage: entriesQuery.isFetchingNextPage,
     isFetchNextPageError: entriesQuery.isFetchNextPageError,
     isFacultyUnavailable,
