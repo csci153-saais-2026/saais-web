@@ -47,3 +47,5 @@ select r.id, r.actor_id, r.actor_name, r.actor_role, r.student_id,
   display.old_value, display.new_value, display.reason, r.created_at
 from public.audit_log_entry r
 cross join lateral saais_private.audit_display(r.id) display;
+
+grant select on saais_api.audit_log_entry to authenticated;
