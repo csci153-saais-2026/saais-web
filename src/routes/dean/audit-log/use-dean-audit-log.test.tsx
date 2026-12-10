@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useDeanAuditLog } from "./use-dean-audit-log";
 import { getDeanAuditLogEntries } from "./audit-log.api";
 
-vi.mock("./audit-log.api", () => ({ getDeanAuditLogEntries: vi.fn() }));
+vi.mock("./audit-log.api", () => ({
+  DEAN_AUDIT_PAGE_SIZE: 100,
+  getDeanAuditLogEntries: vi.fn(),
+}));
 vi.mock("@/routes/dean/shared/use-dean-faculty", () => ({
   useDeanFaculty: () => ({
     facultyName: "Engineering",
